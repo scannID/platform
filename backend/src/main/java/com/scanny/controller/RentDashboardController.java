@@ -63,13 +63,13 @@ import org.springframework.web.bind.annotation.RestController;
  *       compatibility; the header is optional ({@code required = false}).</li>
  * </ol>
  *
- * <p>All paths are under {@code /api/public/rent/dashboard/**} which is already
- * {@code permitAll()} in SecurityConfig (the legacy key flow required no JWT).
- * Keycloak-authenticated requests carry a valid JWT anyway, so adding a secondary
- * {@code @AuthenticationPrincipal Jwt} parameter costs nothing.
+ * <p>Primary path is {@code /api/rent/dashboard/**} (requires {@code RENT_MANAGER}
+ * or legacy {@code X-Rent-Access-Key} via {@code RentAccessKeyAuthFilter}).
+ * The old {@code /api/public/rent/dashboard/**} alias is kept for compatibility
+ * but is no longer {@code permitAll}.
  */
 @RestController
-@RequestMapping("/api/public/rent/dashboard")
+@RequestMapping({"/api/rent/dashboard", "/api/public/rent/dashboard"})
 public class RentDashboardController {
 
     private static final String ACCESS_KEY_HEADER = "X-Rent-Access-Key";
@@ -138,7 +138,12 @@ public class RentDashboardController {
         if (jwt != null) {
             return accountService.handleLogin(jwt);
         }
-        // Legacy key path
+        // Filter-authenticated legacy key (principal is RentAccount)
+        var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null && auth.getPrincipal() instanceof RentAccount account) {
+            return account;
+        }
+        // Legacy key path (header still accepted when filter did not run)
         if (accessKey != null && !accessKey.isBlank()) {
             return accountService.requireByAccessKey(accessKey);
         }

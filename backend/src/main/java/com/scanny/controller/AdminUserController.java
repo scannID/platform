@@ -10,8 +10,9 @@ import org.springframework.web.bind.annotation.*;
 import java.util.UUID;
 
 /**
- * Admin user management endpoints — only accessible to admins with MANAGE_ADMINS permission
- * (enforced by AdminPermissionFilter) except /me which any authenticated admin can call.
+ * Admin user management endpoints — {@code MANAGE_ADMINS} required for all
+ * routes except {@code /me}, which any authenticated admin can call (and which
+ * bootstraps the platform owner row on first login).
  */
 @RestController
 @RequestMapping("/api/admin/admins")
@@ -39,8 +40,8 @@ public class AdminUserController {
 
     /** List all sub-admins (super admin only). */
     @GetMapping
-    public AdminUserDtos.AdminUserListResponse list() {
-        return adminUserService.listAdmins();
+    public AdminUserDtos.AdminUserListResponse list(@AuthenticationPrincipal Jwt jwt) {
+        return adminUserService.listAdmins(toUuid(jwt.getSubject()));
     }
 
     /** Invite a new sub-admin. */
@@ -49,7 +50,7 @@ public class AdminUserController {
             @RequestBody AdminUserDtos.InviteAdminRequest req,
             @AuthenticationPrincipal Jwt jwt) {
         String callerEmail = jwt.getClaimAsString("email");
-        return adminUserService.invite(req, callerEmail);
+        return adminUserService.invite(req, callerEmail, toUuid(jwt.getSubject()));
     }
 
     /** Update which pages a sub-admin can access. */
@@ -79,8 +80,10 @@ public class AdminUserController {
 
     /** Resend the Keycloak password-setup email to a pending admin. */
     @PostMapping("/{adminId}/resend-invite")
-    public AdminUserDtos.AdminUserResponse resendInvite(@PathVariable UUID adminId) {
-        return adminUserService.resendInvite(adminId);
+    public AdminUserDtos.AdminUserResponse resendInvite(
+            @PathVariable UUID adminId,
+            @AuthenticationPrincipal Jwt jwt) {
+        return adminUserService.resendInvite(adminId, toUuid(jwt.getSubject()));
     }
 
     private UUID toUuid(String sub) {

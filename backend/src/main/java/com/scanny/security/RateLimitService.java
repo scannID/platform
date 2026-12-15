@@ -30,6 +30,9 @@ public class RateLimitService {
     private final int paymentsInitiatePerMin;
     private final int paymentsStatusPerMin;
     private final int rentPayPerMin;
+    private final int rentDashboardPerMin;
+    private final int historyOtpPerMin;
+    private final int rentBindOtpPerMin;
     private final Map<String, WindowCounter> localCounters = new ConcurrentHashMap<>();
 
     public RateLimitService(
@@ -47,7 +50,10 @@ public class RateLimitService {
             @Value("${scanny.rate-limit.quick-pay-create-per-min:10}") int quickPayCreatePerMin,
             @Value("${scanny.rate-limit.payments-initiate-per-min:20}") int paymentsInitiatePerMin,
             @Value("${scanny.rate-limit.payments-status-per-min:60}") int paymentsStatusPerMin,
-            @Value("${scanny.rate-limit.rent-pay-per-min:30}") int rentPayPerMin
+            @Value("${scanny.rate-limit.rent-pay-per-min:30}") int rentPayPerMin,
+            @Value("${scanny.rate-limit.rent-dashboard-per-min:60}") int rentDashboardPerMin,
+            @Value("${scanny.rate-limit.history-otp-per-min:5}") int historyOtpPerMin,
+            @Value("${scanny.rate-limit.rent-bind-otp-per-min:5}") int rentBindOtpPerMin
     ) {
         this.redisTemplate = redisTemplateProvider.getIfAvailable();
         this.enabled = enabled;
@@ -64,6 +70,9 @@ public class RateLimitService {
         this.paymentsInitiatePerMin = paymentsInitiatePerMin;
         this.paymentsStatusPerMin = paymentsStatusPerMin;
         this.rentPayPerMin = rentPayPerMin;
+        this.rentDashboardPerMin = rentDashboardPerMin;
+        this.historyOtpPerMin = historyOtpPerMin;
+        this.rentBindOtpPerMin = rentBindOtpPerMin;
     }
 
     public String resolveBucket(HttpServletRequest request) {
@@ -116,7 +125,28 @@ public class RateLimitService {
         }
         // ── Rent pay page (public, no auth) ───────────────────────────────────
         if (path.startsWith("/api/public/rent/pay/")) {
+            if ("POST".equalsIgnoreCase(method) && path.endsWith("/bind/request-code")) {
+                return "rent-bind-otp:" + rentBindOtpPerMin;
+            }
+            if ("POST".equalsIgnoreCase(method) && path.endsWith("/bind")) {
+                return "rent-bind-otp:" + rentBindOtpPerMin;
+            }
             return "rent-pay:" + rentPayPerMin;
+        }
+        // Only throttle legacy X-Rent-Access-Key / unauthenticated probes.
+        // JWT rent managers fire many parallel dashboard calls (me, portfolio, per-property).
+        if (path.startsWith("/api/rent/dashboard") || path.startsWith("/api/public/rent/dashboard")) {
+            String auth = request.getHeader("Authorization");
+            boolean bearer = auth != null && auth.regionMatches(true, 0, "Bearer ", 0, 7);
+            if (bearer) {
+                return null;
+            }
+            return "rent-dashboard:" + rentDashboardPerMin;
+        }
+        if ("POST".equalsIgnoreCase(method) && (
+                path.equals("/api/public/customer/history/request-code")
+                        || path.equals("/api/public/customer/history/verify"))) {
+            return "history-otp:" + historyOtpPerMin;
         }
         return null;
     }

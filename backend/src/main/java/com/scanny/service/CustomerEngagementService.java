@@ -19,6 +19,7 @@ import com.scanny.repository.RestaurantCustomerMembershipRepository;
 import com.scanny.security.MerchantAccessService;
 import com.scanny.util.CodeUtils;
 import com.scanny.util.PhoneUtils;
+import java.security.SecureRandom;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -36,6 +37,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class CustomerEngagementService {
 
     private static final Logger log = LoggerFactory.getLogger(CustomerEngagementService.class);
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
     private final OrderRepository orderRepository;
     private final OrderFeedbackRepository feedbackRepository;
@@ -108,18 +110,17 @@ public class CustomerEngagementService {
             created.setPhoneNormalized(phone);
             return created;
         });
-        session.setVerifyCode(String.format("%06d", (int) (Math.random() * 1_000_000)));
+        session.setVerifyCode(String.format("%06d", SECURE_RANDOM.nextInt(1_000_000)));
         session.setVerifyExpiresAt(Instant.now().plus(10, ChronoUnit.MINUTES));
         phoneSessionRepository.save(session);
         // Prefer CRM WhatsApp channel (templates / dry-run). Keep outbox enqueue for audit trail only.
         boolean delivered = crmMessagingService.sendHistoryOtp(phone, session.getVerifyCode());
         outboxService.enqueueWhatsapp(phone, "Your Kode verification code is " + session.getVerifyCode());
-        // When WhatsApp is dry-run / misconfigured, code is still valid — log for local QA unlock.
+        // Never log the OTP itself — only delivery outcome.
         if (!delivered) {
-            log.info("History OTP for {} (WhatsApp not delivered): {}", phone, session.getVerifyCode());
+            log.info("History OTP for {} generated (WhatsApp not delivered)", phone);
         } else {
-            // SKIPPED (disabled WhatsApp) still counts as delivered for unlock; log for local exit-gates.
-            log.info("History OTP for {} generated (channel ok/skipped): {}", phone, session.getVerifyCode());
+            log.info("History OTP for {} generated (channel ok/skipped)", phone);
         }
     }
 

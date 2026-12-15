@@ -122,6 +122,14 @@ public class PublicRentController {
      * }
      * </pre>
      */
+    @PostMapping("/pay/{token}/bind/request-code")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void requestBindCode(
+            @PathVariable String token,
+            @Valid @RequestBody DeviceBindingDtos.RequestBindCodeRequest request) {
+        deviceBindingService.requestBindCode(token, request.phoneNumber());
+    }
+
     @PostMapping("/pay/{token}/bind")
     @ResponseStatus(HttpStatus.CREATED)
     public DeviceBindingDtos.BindingCreatedResponse createBinding(
@@ -139,6 +147,7 @@ public class PublicRentController {
             deviceId,
             request.phoneNumber(),
             request.deviceFingerprint(),
+            request.verificationCode(),
             httpRequest
         );
 

@@ -71,6 +71,8 @@ public class WhatsAppNotificationService {
             @Value("${scanny.whatsapp.crm-templates.winback:kode_crm_winback_v1}") String crmWinback,
             @Value("${scanny.whatsapp.crm-templates.campaign:kode_crm_campaign_v1}") String crmCampaign,
             @Value("${scanny.whatsapp.crm-templates.history_otp:kode_crm_otp_v1}") String crmHistoryOtp,
+            @Value("${scanny.whatsapp.crm-templates.rent_urgent:kode_rent_urgent_v1}") String crmRentUrgent,
+            @Value("${scanny.whatsapp.crm-templates.rent_lease_expiry:kode_rent_lease_v1}") String crmRentLease,
             ObjectMapper objectMapper
     ) {
         this.apiUrl = apiUrl;
@@ -86,7 +88,9 @@ public class WhatsAppNotificationService {
                 CrmWhatsAppTemplates.UNUSED_OFFER, blank(crmUnusedOffer, "kode_crm_unused_offer_v1"),
                 CrmWhatsAppTemplates.WINBACK, blank(crmWinback, "kode_crm_winback_v1"),
                 CrmWhatsAppTemplates.CAMPAIGN, blank(crmCampaign, "kode_crm_campaign_v1"),
-                CrmWhatsAppTemplates.HISTORY_OTP, blank(crmHistoryOtp, "kode_crm_otp_v1")
+                CrmWhatsAppTemplates.HISTORY_OTP, blank(crmHistoryOtp, "kode_crm_otp_v1"),
+                CrmWhatsAppTemplates.RENT_URGENT, blank(crmRentUrgent, "kode_rent_urgent_v1"),
+                CrmWhatsAppTemplates.RENT_LEASE_EXPIRY, blank(crmRentLease, "kode_rent_lease_v1")
         );
         this.restClient = RestClient.create();
         this.mediaUploadUrl = deriveMediaUploadUrl(apiUrl);

@@ -124,8 +124,16 @@ public class DeviceBindingDtos {
      */
     public record CreateBindingRequest(
         String phoneNumber,
-        String deviceFingerprint
-    ) {}
+        String deviceFingerprint,
+        /** Required 6-digit OTP from {@code POST .../bind/request-code}. */
+        String verificationCode
+    ) {
+        public CreateBindingRequest(String phoneNumber, String deviceFingerprint) {
+            this(phoneNumber, deviceFingerprint, null);
+        }
+    }
+
+    public record RequestBindCodeRequest(String phoneNumber) {}
 
     /**
      * Response after creating binding

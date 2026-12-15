@@ -328,9 +328,13 @@ public class RentAccountService {
         return "RA-" + UUID.randomUUID().toString().replace("-", "").substring(0, 10).toUpperCase();
     }
 
+    /**
+     * 128-bit keys ({@code RAK-} + 32 hex). Older 8-hex keys still authenticate
+     * until regenerated via account login / rotate endpoints.
+     */
     private String generateAccessKey() {
         for (int i = 0; i < 8; i++) {
-            String key = "RAK-" + UUID.randomUUID().toString().replace("-", "").substring(0, 8).toUpperCase();
+            String key = "RAK-" + UUID.randomUUID().toString().replace("-", "").toUpperCase();
             if (!accountRepository.existsByAccessKey(key)) return key;
         }
         throw new IllegalStateException("Could not generate unique rent access key after 8 attempts");

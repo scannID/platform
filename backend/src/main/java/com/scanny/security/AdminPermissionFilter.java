@@ -76,15 +76,17 @@ public class AdminPermissionFilter extends OncePerRequestFilter {
             return;
         }
 
-        // /api/admin/admins/** — service enforces MANAGE_ADMINS internally.
-        if (path.startsWith("/api/admin/admins")) {
+        // /me must stay open so first-login can bootstrap the platform owner row.
+        if (path.equals("/api/admin/admins/me") || path.startsWith("/api/admin/admins/me?")) {
             chain.doFilter(request, response);
             return;
         }
 
-        String required = permissionForPath(path);
+        String required = permissionForPath(path, request.getMethod());
         if (required == null) {
-            chain.doFilter(request, response);
+            // Unknown admin path — deny rather than silently allowing.
+            logger.warn("AdminPermissionFilter: no permission mapping for {}", path);
+            apiErrorWriter.write(request, response, ErrorCode.FORBIDDEN);
             return;
         }
 
@@ -92,9 +94,9 @@ public class AdminPermissionFilter extends OncePerRequestFilter {
         try {
             allowed = service().hasPermission(subject, required);
         } catch (Exception ex) {
-            // DB not ready / table missing — fail open so existing admins aren't locked out.
-            logger.warn("AdminPermissionFilter: permission check failed, allowing through: {}", ex.getMessage());
-            chain.doFilter(request, response);
+            // Fail closed: infra/DB errors must not grant admin access.
+            logger.error("AdminPermissionFilter: permission check failed, denying: {}", ex.getMessage());
+            apiErrorWriter.write(request, response, ErrorCode.FORBIDDEN);
             return;
         }
 
@@ -106,7 +108,8 @@ public class AdminPermissionFilter extends OncePerRequestFilter {
         chain.doFilter(request, response);
     }
 
-    private String permissionForPath(String path) {
+    private String permissionForPath(String path, String method) {
+        if (path.startsWith("/api/admin/admins"))                 return AdminPermission.MANAGE_ADMINS.name();
         if (path.startsWith("/api/admin/dashboard"))              return AdminPermission.VIEW_OVERVIEW.name();
         if (path.startsWith("/api/admin/merchants"))              return AdminPermission.VIEW_MERCHANTS.name();
         if (path.startsWith("/api/admin/orders"))                 return AdminPermission.VIEW_ORDERS.name();
@@ -116,10 +119,12 @@ public class AdminPermissionFilter extends OncePerRequestFilter {
         if (path.startsWith("/api/admin/analytics/scans-orders")) return AdminPermission.VIEW_QR_ACTIVITY.name();
         if (path.startsWith("/api/admin/analytics/traffic"))      return AdminPermission.VIEW_QR_ACTIVITY.name();
         if (path.startsWith("/api/admin/analytics/cookie-consents")) return AdminPermission.VIEW_COOKIE_CONSENT.name();
+        if (path.startsWith("/api/admin/analytics/funnel"))       return AdminPermission.VIEW_FUNNEL_DROPS.name();
         if (path.startsWith("/api/admin/analytics"))              return AdminPermission.VIEW_OVERVIEW.name();
         if (path.startsWith("/api/admin/users"))                  return AdminPermission.VIEW_USERS.name();
         if (path.startsWith("/api/admin/broadcasts"))             return AdminPermission.VIEW_COMMUNICATIONS.name();
         if (path.startsWith("/api/admin/revenue"))                return AdminPermission.VIEW_REVENUE.name();
+        if (path.startsWith("/api/admin/cash"))                   return AdminPermission.VIEW_CASH_COLLECTIONS.name();
         if (path.startsWith("/api/admin/qr-activity"))            return AdminPermission.VIEW_QR_ACTIVITY.name();
         if (path.startsWith("/api/admin/reports"))                return AdminPermission.VIEW_REPORTS.name();
         if (path.startsWith("/api/admin/system"))                 return AdminPermission.VIEW_SYSTEM.name();
@@ -127,6 +132,13 @@ public class AdminPermissionFilter extends OncePerRequestFilter {
         if (path.startsWith("/api/admin/configs"))                return AdminPermission.VIEW_CONFIGS.name();
         if (path.startsWith("/api/admin/notifications"))          return AdminPermission.VIEW_OVERVIEW.name();
         if (path.startsWith("/api/admin/catalog"))                return AdminPermission.VIEW_MERCHANTS.name();
+        if (path.startsWith("/api/admin/rent"))                   return AdminPermission.VIEW_RENT.name();
+        if (path.startsWith("/api/admin/accounting")) {
+            if ("GET".equalsIgnoreCase(method) || "HEAD".equalsIgnoreCase(method)) {
+                return AdminPermission.ACCOUNTING_VIEWER.name();
+            }
+            return AdminPermission.ACCOUNTING_ACCOUNTANT.name();
+        }
         return null;
     }
 }

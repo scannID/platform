@@ -33,10 +33,8 @@ import org.springframework.transaction.annotation.Transactional;
  * (env var {@code RENT_LEASE_REMINDER_CHANNELS}). One row is written per channel.
  *
  * <h3>Delivery</h3>
- * Rows are handed to the {@link NotificationSender}. The only implementation today is log-only
- * (the same as the rent-charge reminders in {@code RentReminderScheduler}), so nothing leaves the
- * server until a real SMS / WhatsApp sender is plugged in. Because the log-only sender always
- * "succeeds", {@code sentAt} is stamped right after the call, matching the existing scheduler.
+ * Rows are handed to the {@link NotificationSender} ({@code ChannelNotificationSender}):
+ * WhatsApp via Meta rent templates, SMS via Africa's Talking when {@code CRM_SMS_MODE=live}.
  */
 @Service
 public class LeaseReminderService {

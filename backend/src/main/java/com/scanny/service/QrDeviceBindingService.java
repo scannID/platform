@@ -19,12 +19,15 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.security.SecureRandom;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Service for managing QR device bindings.
@@ -32,7 +35,7 @@ import java.util.Optional;
  * <p>Security Model:
  * <ul>
  *   <li>One device per QR token</li>
- *   <li>Phone verification required on first scan</li>
+ *   <li>Phone match + OTP required on first bind</li>
  *   <li>Admin revocation for device changes</li>
  *   <li>Auto-expiry on lease end</li>
  * </ul>
@@ -41,25 +44,33 @@ import java.util.Optional;
 public class QrDeviceBindingService {
 
     private static final Logger log = LoggerFactory.getLogger(QrDeviceBindingService.class);
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
+    private static final long BIND_OTP_TTL_SECONDS = 600;
 
     private final QrDeviceBindingRepository bindingRepository;
     private final RentUnitRepository unitRepository;
     private final RentTenantRepository tenantRepository;
     private final RentPropertyRepository propertyRepository;
     private final QrAuditService auditService;
+    private final OutboxService outboxService;
+    private final Map<String, PendingBindOtp> pendingBindOtps = new ConcurrentHashMap<>();
 
     public QrDeviceBindingService(
             QrDeviceBindingRepository bindingRepository,
             RentUnitRepository unitRepository,
             RentTenantRepository tenantRepository,
             RentPropertyRepository propertyRepository,
-            QrAuditService auditService) {
+            QrAuditService auditService,
+            OutboxService outboxService) {
         this.bindingRepository = bindingRepository;
         this.unitRepository = unitRepository;
         this.tenantRepository = tenantRepository;
         this.propertyRepository = propertyRepository;
         this.auditService = auditService;
+        this.outboxService = outboxService;
     }
+
+    private record PendingBindOtp(String code, Instant expiresAt) {}
 
     /**
      * Check if a device can access a QR token.
@@ -122,14 +133,30 @@ public class QrDeviceBindingService {
     }
 
     /**
-     * Create a new device binding after phone verification.
-     * 
-     * @param qrToken QR token being bound
-     * @param deviceId Device identifier
-     * @param phoneNumber Tenant's phone number (must match unit tenant)
-     * @param deviceFingerprint Optional JSON with device details
-     * @param request HTTP request for IP and User-Agent
-     * @return Created binding
+     * Send a bind OTP after confirming the phone matches the unit's active tenant.
+     */
+    @Transactional(readOnly = true)
+    public void requestBindCode(String qrToken, String phoneNumber) {
+        RentUnit unit = unitRepository.findByQrToken(qrToken)
+            .orElseThrow(() -> new ApiException(404, "Invalid QR code"));
+        RentTenant tenant = unit.getActiveTenant();
+        if (tenant == null) {
+            throw new ApiException(400, "No active tenant for this unit");
+        }
+        String normalizedInput = normalizePhone(phoneNumber);
+        String normalizedTenant = normalizePhone(tenant.getPhone());
+        if (!normalizedInput.equals(normalizedTenant)) {
+            throw new ApiException(403, "Phone number does not match the tenant registered for this unit");
+        }
+        String code = String.format("%06d", SECURE_RANDOM.nextInt(1_000_000));
+        String key = bindOtpKey(qrToken, normalizedInput);
+        pendingBindOtps.put(key, new PendingBindOtp(code, Instant.now().plusSeconds(BIND_OTP_TTL_SECONDS)));
+        outboxService.enqueueWhatsapp(normalizedInput, "Your Kode device bind code is " + code);
+        log.info("Rent bind OTP generated for token={} phone={}", qrToken, normalizedInput);
+    }
+
+    /**
+     * Create a new device binding after phone + OTP verification.
      */
     @Transactional
     public QrDeviceBinding createBinding(
@@ -137,6 +164,7 @@ public class QrDeviceBindingService {
             String deviceId,
             String phoneNumber,
             String deviceFingerprint,
+            String verificationCode,
             HttpServletRequest request) {
 
         log.info("Creating device binding: token={}, device={}, phone={}", qrToken, deviceId, phoneNumber);
@@ -160,12 +188,27 @@ public class QrDeviceBindingService {
         String normalizedTenant = normalizePhone(tenant.getPhone());
         
         if (!normalizedInput.equals(normalizedTenant)) {
-            log.warn("Phone number mismatch: expected={}, got={}", normalizedTenant, normalizedInput);
+            log.warn("Phone number mismatch for bind attempt on token={}", qrToken);
             auditService.logDenied(qrToken, "RENT_PAY", "BIND", request, 
                 "Phone number does not match tenant");
             throw new ApiException(403, 
                 "Phone number does not match the tenant registered for this unit");
         }
+
+        // 3b. Require OTP
+        if (verificationCode == null || verificationCode.isBlank()) {
+            throw new ApiException(400, "Verification code is required. Request a bind code first.");
+        }
+        String otpKey = bindOtpKey(qrToken, normalizedInput);
+        PendingBindOtp pending = pendingBindOtps.get(otpKey);
+        if (pending == null || Instant.now().isAfter(pending.expiresAt())) {
+            pendingBindOtps.remove(otpKey);
+            throw new ApiException(401, "Verification code expired. Request a new one.");
+        }
+        if (!pending.code().equals(verificationCode.trim())) {
+            throw new ApiException(401, "Invalid verification code.");
+        }
+        pendingBindOtps.remove(otpKey);
 
         // 4. Create binding
         QrDeviceBinding binding = new QrDeviceBinding();
@@ -200,6 +243,10 @@ public class QrDeviceBindingService {
             saved.getId(), qrToken, deviceId, unit.getId(), tenant.getId());
 
         return saved;
+    }
+
+    private static String bindOtpKey(String qrToken, String normalizedPhone) {
+        return qrToken + "|" + normalizedPhone;
     }
 
     /**

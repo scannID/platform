@@ -30,7 +30,8 @@ public class AdminUserService {
     // ── List ──────────────────────────────────────────────────────────────────
 
     @Transactional(readOnly = true)
-    public AdminUserDtos.AdminUserListResponse listAdmins() {
+    public AdminUserDtos.AdminUserListResponse listAdmins(UUID callerKeycloakId) {
+        requireManageAdmins(callerKeycloakId);
         List<AdminUserDtos.AdminUserRow> rows = adminUserRepository
                 .findAllByOrderByCreatedAtDesc()
                 .stream()
@@ -105,7 +106,9 @@ public class AdminUserService {
 
     @Transactional
     public AdminUserDtos.AdminUserResponse invite(AdminUserDtos.InviteAdminRequest req,
-                                                   String invitedByEmail) {
+                                                   String invitedByEmail,
+                                                   UUID callerKeycloakId) {
+        requireManageAdmins(callerKeycloakId);
         if (req.email() == null || req.email().isBlank()) {
             throw new ApiException(400, "Email is required");
         }
@@ -142,6 +145,7 @@ public class AdminUserService {
     public AdminUserDtos.AdminUserResponse updatePermissions(UUID adminId,
                                                               AdminUserDtos.UpdatePermissionsRequest req,
                                                               UUID callerKeycloakId) {
+        requireManageAdmins(callerKeycloakId);
         AdminUser admin = adminUserRepository.findById(adminId)
                 .orElseThrow(() -> new ApiException(404, "Admin not found"));
 
@@ -166,6 +170,7 @@ public class AdminUserService {
 
     @Transactional
     public AdminUserDtos.AdminUserResponse revoke(UUID adminId, UUID callerKeycloakId) {
+        requireManageAdmins(callerKeycloakId);
         AdminUser admin = adminUserRepository.findById(adminId)
                 .orElseThrow(() -> new ApiException(404, "Admin not found"));
 
@@ -194,7 +199,8 @@ public class AdminUserService {
     // ── Resend invite ─────────────────────────────────────────────────────────
 
     @Transactional
-    public AdminUserDtos.AdminUserResponse resendInvite(UUID adminId) {
+    public AdminUserDtos.AdminUserResponse resendInvite(UUID adminId, UUID callerKeycloakId) {
+        requireManageAdmins(callerKeycloakId);
         AdminUser admin = adminUserRepository.findById(adminId)
                 .orElseThrow(() -> new ApiException(404, "Admin not found"));
         if (!admin.isPending()) {
@@ -214,6 +220,7 @@ public class AdminUserService {
 
     @Transactional
     public AdminUserDtos.AdminUserResponse restore(UUID adminId, UUID callerKeycloakId) {
+        requireManageAdmins(callerKeycloakId);
         AdminUser admin = adminUserRepository.findById(adminId)
                 .orElseThrow(() -> new ApiException(404, "Admin not found"));
 
@@ -238,23 +245,29 @@ public class AdminUserService {
 
     /**
      * Returns true if the given Keycloak subject may access the requested
-     * admin permission. Super admins always pass. If the admin record does
-     * not exist they are treated as an ordinary ADMIN realm-role user and
-     * allowed through (backwards compatibility for the platform owner who
-     * has not yet been seeded into admin_users).
+     * admin permission. Super admins always pass. Missing {@code admin_users}
+     * rows are denied (fail closed) — callers must hit {@code /admins/me}
+     * first so the platform owner can be bootstrapped.
      */
     @Transactional(readOnly = true)
     public boolean hasPermission(UUID keycloakUserId, String permission) {
         Optional<AdminUser> opt = adminUserRepository.findByKeycloakUserId(keycloakUserId);
         if (opt.isEmpty()) {
-            // Not yet seeded — treat as super admin (platform owner)
-            return true;
+            return false;
         }
         AdminUser admin = opt.get();
         if (!admin.isActive() && !admin.isPending()) return false; // revoked
         if (admin.isPending()) return false; // not yet set password
         if (admin.isSuperAdmin()) return true;
         return admin.getPermissions().contains(permission);
+    }
+
+    private void requireManageAdmins(UUID callerKeycloakId) {
+        if (callerKeycloakId == null || !hasPermission(callerKeycloakId, AdminPermission.MANAGE_ADMINS.name())) {
+            // Super admins pass via hasPermission; also allow the sole bootstrap owner
+            // who just got seeded through /me (isSuperAdmin=true).
+            throw new ApiException(403, "MANAGE_ADMINS permission required");
+        }
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────

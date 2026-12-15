@@ -195,7 +195,7 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
   const [bookPeriodLoading, setBookPeriodLoading] = useState(false)
   /** Month series from GET /rent-book — portfolio totals, not per-property. */
   const [rentBookSeries, setRentBookSeries] = useState<
-    { label: string; allUnits: number; occupied: number; arrears: number; vacant: number }[]
+    { period: string; label: string; allUnits: number; occupied: number; arrears: number; vacant: number }[]
   >([])
   /** Security deposits held for current occupants. */
   const [depositsHeld, setDepositsHeld] = useState(0)
@@ -261,6 +261,57 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
         targetUnitIds: [row.unit.id],
         channels: ['IN_APP', 'WHATSAPP'],
         priority: 'URGENT',
+      })
+      setNotifyFlash(row.unit.id)
+      window.setTimeout(() => {
+        setNotifyFlash((prev) => (prev === row.unit.id ? null : prev))
+      }, 2500)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not notify tenant')
+    } finally {
+      setNotifyingUnitId(null)
+    }
+  }, [])
+
+  /** Manager-triggered lease-end notice (in-app + WhatsApp template). */
+  const notifyLeaseExpiry = useCallback(async (row: {
+    propId: string
+    propName: string
+    propCur: string
+    unit: RentUnit
+  }) => {
+    const tenant = row.unit.activeTenant
+    if (!tenant?.leaseEnd) return
+
+    const days = daysUntil(tenant.leaseEnd)
+    const daysLabel =
+      days != null && days >= 0
+        ? `${days} day${days === 1 ? '' : 's'}`
+        : 'soon'
+    const endLabel = tenant.leaseEnd.slice(0, 10)
+
+    const message = [
+      `Hi ${tenant.name},`,
+      '',
+      `Your lease for Unit ${row.unit.unitNumber} at ${row.propName} ends in ${daysLabel} (${endLabel}).`,
+      '',
+      'Please contact your property manager about renewal or move-out arrangements.',
+      tenant.payUrl ? `Pay / unit link: ${tenant.payUrl}` : '',
+      '',
+      `— ${row.propName}`,
+    ].filter(Boolean).join('\n')
+
+    setNotifyingUnitId(row.unit.id)
+    setError(null)
+    setNotifyFlash(null)
+    try {
+      await rentDashboardApi.createBroadcast(row.propId, {
+        title: `Lease ending · Unit ${row.unit.unitNumber}`,
+        message,
+        targetAudience: 'UNIT_IDS',
+        targetUnitIds: [row.unit.id],
+        channels: ['IN_APP', 'WHATSAPP'],
+        priority: days != null && days <= 14 ? 'URGENT' : 'IMPORTANT',
       })
       setNotifyFlash(row.unit.id)
       window.setTimeout(() => {
@@ -351,6 +402,7 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
       const res = await rentDashboardApi.getRentBook(bookPeriod, 12)
       setRentBookSeries(
         (res.points ?? []).map((p) => ({
+          period: p.period,
           label: p.label,
           allUnits: p.allUnits,
           occupied: p.occupied,
@@ -972,7 +1024,29 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
                       </p>
                     </div>
                     <div style={{ display: 'flex', gap: 8, flexDirection: 'column' }}>
-                      <button type="button" style={{ ...btnPrimaryStyle, fontSize: 12, padding: '6px 16px', whiteSpace: 'nowrap' }}>Renewing</button>
+                      <button
+                        type="button"
+                        disabled={notifyingUnitId === row.unit.id}
+                        onClick={() => void notifyLeaseExpiry(row)}
+                        style={{
+                          ...btnPrimaryStyle,
+                          fontSize: 12,
+                          padding: '6px 16px',
+                          whiteSpace: 'nowrap',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 6,
+                          opacity: notifyingUnitId === row.unit.id ? 0.7 : 1,
+                        }}
+                      >
+                        <Megaphone size={14} />
+                        {notifyingUnitId === row.unit.id
+                          ? 'Sending…'
+                          : notifyFlash === row.unit.id
+                            ? 'Notified'
+                            : 'Notify'}
+                      </button>
+                      <button type="button" style={{ ...btnSecondaryStyle, fontSize: 12, padding: '6px 16px', whiteSpace: 'nowrap' }}>Renewing</button>
                       <button type="button" style={{ ...btnSecondaryStyle, fontSize: 12, padding: '6px 16px', whiteSpace: 'nowrap' }}>Vacating</button>
                     </div>
                   </div>
@@ -1014,38 +1088,50 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
     const occupiedUnitsAll = allD.reduce((s, pd) => s + pd.occupiedUnits, 0)
     const vacantAll = totalUnitsAll - occupiedUnitsAll
     const occupancyPct = totalUnitsAll > 0 ? Math.round((occupiedUnitsAll / totalUnitsAll) * 100) : 0
-    // Prefer selected-month rent-book totals from BE; fall back to live listed rent.
-    const bookEnd = rentBookSeries.length > 0 ? rentBookSeries[rentBookSeries.length - 1] : null
+    // Selected-month totals from rent-book (ends at bookPeriod) + period-scoped dashboards.
+    const bookEnd =
+      rentBookSeries.find((p) => p.period === bookPeriod)
+      ?? (rentBookSeries.length > 0 ? rentBookSeries[rentBookSeries.length - 1] : null)
     const billedFromCharges = allD.reduce(
       (s, pd) => s + pd.units.reduce((a, r) => a + (r.currentCharge?.amount || 0), 0),
+      0,
+    )
+    const periodCollected = allD.reduce(
+      (s, pd) => s + (pd.totalCollectedThisPeriod || 0),
       0,
     )
     const listedAll = allD.reduce(
       (s, pd) => s + pd.units.reduce((a, r) => a + (r.unit.monthlyAmount || 0), 0),
       0,
     )
-    const listedOccupied = allD.reduce(
-      (s, pd) => s + pd.units.reduce((a, r) => a + (r.unit.activeTenant ? (r.unit.monthlyAmount || 0) : 0), 0),
-      0,
-    )
-    // All Units = listed portfolio rent (never a sparse month charge total like 650k).
-    const allUnitsRent = listedAll > 0 ? listedAll : (bookEnd?.allUnits || billedFromCharges)
-    // Occupied headline = monthly rent of occupied units (leased book).
+    // Period billed (charges) — prefer rent-book end point so month flips change the hero.
+    const allUnitsRent =
+      bookEnd && bookEnd.allUnits > 0
+        ? bookEnd.allUnits
+        : (billedFromCharges > 0 ? billedFromCharges : listedAll)
+    // Period cash collected (paidAt in month) — not static listed lease rent.
+    const moneyInTotal =
+      bookEnd && bookEnd.occupied > 0
+        ? bookEnd.occupied
+        : periodCollected
     const depositTotal = depositsHeld
-    const moneyInTotal = listedOccupied
-    const vacantRentBook = Math.max(0, allUnitsRent - listedOccupied)
+    const vacantRentBook =
+      bookEnd?.vacant != null
+        ? bookEnd.vacant
+        : Math.max(0, allUnitsRent - moneyInTotal)
     const avgUnitRent = totalUnitsAll > 0 ? Math.round(allUnitsRent / totalUnitsAll) : 0
     const overdueAmount =
-      bookEnd?.arrears ||
-      allD.reduce(
-        (s, pd) =>
-          s +
-          pd.units.reduce(
-            (a, r) => a + (r.currentCharge?.status === 'OVERDUE' ? r.currentCharge.outstandingAmount || 0 : 0),
+      (bookEnd?.arrears && bookEnd.arrears > 0)
+        ? bookEnd.arrears
+        : allD.reduce(
+            (s, pd) =>
+              s +
+              pd.units.reduce(
+                (a, r) => a + (r.currentCharge?.status === 'OVERDUE' ? r.currentCharge.outstandingAmount || 0 : 0),
+                0,
+              ),
             0,
-          ),
-        0,
-      )
+          )
     const overdueTenantCount = allD.reduce((s, pd) => s + pd.units.filter((r) => r.currentCharge?.status === 'OVERDUE').length, 0)
     const unpaidOpenCount = allD.reduce(
       (s, pd) => s + pd.units.filter((r) => r.currentCharge?.status === 'UNPAID' || r.currentCharge?.status === 'PARTIAL').length,
@@ -1426,14 +1512,25 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
           </div>
         </div>
 
-        {/* ── Stat cards: hero + sparkline + detail rows (no duplicate occupied book) ── */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 12 }}>
+        {/* ── Stat cards: period-scoped heroes (follow month selector) ── */}
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
+            gap: 12,
+            opacity: bookPeriodLoading ? 0.55 : 1,
+            transition: 'opacity 0.15s ease',
+            pointerEvents: bookPeriodLoading ? 'none' : undefined,
+          }}
+        >
           <div style={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 12, padding: '16px 18px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
                   <Building2 size={13} color="var(--muted-foreground)" />
-                  <span style={{ fontSize: 10, fontWeight: 700, color: 'var(--muted-foreground)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>All Units Rent</span>
+                  <span style={{ fontSize: 10, fontWeight: 700, color: 'var(--muted-foreground)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                    Billed · {bookPeriod}
+                  </span>
                 </div>
                 <p style={{ margin: 0, fontSize: 24, fontWeight: 800, letterSpacing: '-0.02em' }}>{money(allUnitsRent, currency)}</p>
               </div>
@@ -1441,7 +1538,7 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
             </div>
             <div style={{ marginTop: 4 }}>
               <StatRow label="Units" value={`${totalUnitsAll} · ${allD.length} propert${allD.length !== 1 ? 'ies' : 'y'}`} />
-              <StatRow label="Vacant book" value={money(vacantRentBook, currency)} />
+              <StatRow label="Uncollected (billed − cash)" value={money(vacantRentBook, currency)} />
               <StatRow label="Avg / unit" value={money(avgUnitRent, currency)} />
               <StatRow label="Occupancy" value={`${occupiedUnitsAll} leased · ${vacantAll} vacant · ${occupancyPct}%`} />
             </div>
@@ -1452,7 +1549,9 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
                   <DollarSign size={13} color="var(--muted-foreground)" />
-                  <span style={{ fontSize: 10, fontWeight: 700, color: 'var(--muted-foreground)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Occupied · Monthly book</span>
+                  <span style={{ fontSize: 10, fontWeight: 700, color: 'var(--muted-foreground)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                    Collected · {bookPeriod}
+                  </span>
                 </div>
                 <p style={{ margin: 0, fontSize: 24, fontWeight: 800, letterSpacing: '-0.02em', color: 'var(--primary)' }}>{money(moneyInTotal, currency)}</p>
               </div>
@@ -1460,6 +1559,7 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
             </div>
             <div style={{ marginTop: 4 }}>
               <StatRow label="Leased units" value={String(occupiedUnitsAll)} />
+              <StatRow label="Dashboard cash (same month)" value={money(periodCollected, currency)} />
               <StatRow
                 label={`Security held (1 mo × ${depositsHeldCount})`}
                 value={money(depositTotal, currency)}
@@ -1860,7 +1960,24 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
                           </p>
                           <p style={{ margin: 0, fontSize: 9, color: 'var(--muted-foreground)' }}>{isUrgent ? 'Urgent' : 'Upcoming'}</p>
                         </div>
-                        <div style={{ display: 'flex', gap: 4 }}>
+                        <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                          <button
+                            type="button"
+                            disabled={notifyingUnitId === row.unit.id}
+                            onClick={() => void notifyLeaseExpiry(row)}
+                            style={{
+                              ...btnPrimaryStyle,
+                              fontSize: 10,
+                              padding: '4px 10px',
+                              opacity: notifyingUnitId === row.unit.id ? 0.7 : 1,
+                            }}
+                          >
+                            {notifyingUnitId === row.unit.id
+                              ? '…'
+                              : notifyFlash === row.unit.id
+                                ? 'Sent'
+                                : 'Notify'}
+                          </button>
                           <button type="button" style={{ ...btnSecondaryStyle, fontSize: 10, padding: '4px 10px' }}>Renewing</button>
                           <button type="button" style={{ ...btnSecondaryStyle, fontSize: 10, padding: '4px 10px' }}>Vacating</button>
                         </div>

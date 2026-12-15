@@ -81,6 +81,9 @@ scanny:
       hsts-enabled: ${SCANNY_HSTS_ENABLED:false}
       hsts-max-age-seconds: ${SCANNY_HSTS_MAX_AGE_SECONDS:31536000}
       content-security-policy: ${SCANNY_CSP:default-src 'none'; frame-ancestors 'none'; base-uri 'none'}
+  admin:
+    # Preferred secret for destructive admin actions (never returned via GET configs).
+    danger-zone-password: ${SCANNY_DANGER_ZONE_PASSWORD:}
   rate-limit:
     enabled: ${RATE_LIMIT_ENABLED:true}
     fail-closed: ${RATE_LIMIT_FAIL_CLOSED:false}
@@ -95,6 +98,11 @@ scanny:
     quick-pay-create-per-min: ${RATE_LIMIT_QUICK_PAY_CREATE_PER_MIN:10}
     payments-initiate-per-min: ${RATE_LIMIT_PAYMENTS_INITIATE_PER_MIN:20}
     payments-status-per-min: ${RATE_LIMIT_PAYMENTS_STATUS_PER_MIN:60}
+    rent-pay-per-min: ${RATE_LIMIT_RENT_PAY_PER_MIN:30}
+    # Legacy access-key only (Bearer JWT is exempt). Keep high enough for portfolio loads.
+    rent-dashboard-per-min: ${RATE_LIMIT_RENT_DASHBOARD_PER_MIN:300}
+    history-otp-per-min: ${RATE_LIMIT_HISTORY_OTP_PER_MIN:5}
+    rent-bind-otp-per-min: ${RATE_LIMIT_RENT_BIND_OTP_PER_MIN:5}
   websocket:
     auth-timeout-ms: ${WS_AUTH_TIMEOUT_MS:5000}
   mail:
@@ -131,6 +139,8 @@ scanny:
       winback: ${WHATSAPP_CRM_WINBACK_TEMPLATE:kode_crm_winback_v1}
       campaign: ${WHATSAPP_CRM_CAMPAIGN_TEMPLATE:kode_crm_campaign_v1}
       history_otp: ${WHATSAPP_CRM_OTP_TEMPLATE:kode_crm_otp_v1}
+      rent_urgent: ${WHATSAPP_CRM_RENT_URGENT_TEMPLATE:kode_rent_urgent_v1}
+      rent_lease_expiry: ${WHATSAPP_CRM_RENT_LEASE_TEMPLATE:kode_rent_lease_v1}
   digest:
     cron: ${DAILY_DIGEST_CRON:0 0 21 * * *}
   crm:
@@ -143,11 +153,13 @@ scanny:
       points-per-1000-ugx: ${CRM_LOYALTY_POINTS_PER_1000:10}
       reward-threshold: ${CRM_LOYALTY_REWARD_THRESHOLD:100}
     sms:
-      # stub = log + accept; live = real gateway (needs URL + API key + client)
+      # stub = log + accept; live = Africa's Talking (needs username + API key)
       mode: ${CRM_SMS_MODE:stub}
       enabled: ${CRM_SMS_ENABLED:true}
-      gateway-url: ${CRM_SMS_GATEWAY_URL:}
+      gateway-url: ${CRM_SMS_GATEWAY_URL:https://api.africastalking.com/version1/messaging}
       api-key: ${CRM_SMS_API_KEY:}
+      username: ${AFRICAS_TALKING_USERNAME:${CRM_SMS_USERNAME:}}
+      sender-id: ${AFRICAS_TALKING_SENDER_ID:${CRM_SMS_SENDER_ID:}}
   integrations:
     email:
       # stub = log only; live = Spring Mail / SendGrid SMTP

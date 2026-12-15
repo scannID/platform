@@ -8,9 +8,9 @@ All external rails run in **stub mode by default**. Checkout, offers, receipts, 
 | Airtel Money | stub | `AIRTEL_MONEY_MODE=live` + API keys | `AirtelMoneyPaymentProvider#initiateLive` |
 | EFRIS | stub | `EFRIS_ENABLED=true` + merchant TIN/device | `EfrisApiClient` |
 | Email | stub | `EMAIL_MODE=live` + `MAIL_*` (SendGrid) | `StubMailDeliveryService` |
-| SMS | stub | `CRM_SMS_MODE=live` + gateway URL/key | `SmsCrmOutboundChannel#sendLive` |
+| SMS | stub | `CRM_SMS_MODE=live` + `AFRICAS_TALKING_USERNAME` + `CRM_SMS_API_KEY` | `SmsCrmOutboundChannel#sendLive` (Africa's Talking) |
 | Bank payouts | stub | `BANK_PAYOUT_MODE=live` | `StubBankPayoutProvider` → live client |
-| WhatsApp | off | `WHATSAPP_ENABLED=true` + Meta token | `WhatsAppNotificationService` |
+| WhatsApp | off | `WHATSAPP_ENABLED=true` + Meta token | `WhatsAppNotificationService` (rent: `rent_urgent` / `rent_lease_expiry` templates) |
 
 ## Check status
 
@@ -30,5 +30,6 @@ See root `.env.example` — every rail has stub defaults. Production should set 
 2. EFRIS sandbox → prod  
 3. MTN collection + webhooks  
 4. Airtel collection + webhooks  
-5. SMS aggregator  
+5. SMS (Africa's Talking: `CRM_SMS_MODE=live` + username + API key)  
 6. Bank payout API  
+7. Rent WhatsApp templates (`kode_rent_urgent_v1` / `kode_rent_lease_v1` — falls back to sample until APPROVED)

@@ -308,7 +308,7 @@ public class DevRentBulkSeedRunner implements ApplicationRunner {
             a.setMomoNumber("0772111800");
             a.setMomoAccountName("Qtyiema Properties");
             a.setCommissionPercent(15);
-            a.setAccessKey("RAK-BULKQTYIEMA01");
+            a.setAccessKey("RAK-BULKQTYIEMA01SEEDKEY000000000000");
             a.setCreatedAt(Instant.now());
             a.setCreatedBy("bulk-seed");
             return accountRepository.save(a);

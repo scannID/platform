@@ -335,18 +335,18 @@ export const rentPublicApi = {
 
 export const rentDashboardApi = {
   getMe: (): Promise<RentAccount> =>
-    get('/public/rent/dashboard/me'),
+    get('/rent/dashboard/me'),
 
   getPortfolio: (search?: string, filter?: string): Promise<PortfolioEntry[]> => {
     const params = new URLSearchParams()
     if (search) params.set('search', search)
     if (filter) params.set('filter', filter)
     const qs = params.toString()
-    return get(`/public/rent/dashboard/portfolio${qs ? `?${qs}` : ''}`)
+    return get(`/rent/dashboard/portfolio${qs ? `?${qs}` : ''}`)
   },
 
   createProperty: (req: CreatePropertyRequest): Promise<RentProperty> =>
-    post('/public/rent/dashboard/properties', req),
+    post('/rent/dashboard/properties', req),
 
   getPropertyDashboard: (propertyId: string, period?: string, search?: string, filter?: string): Promise<PropertyDashboard> => {
     const params = new URLSearchParams()
@@ -354,32 +354,32 @@ export const rentDashboardApi = {
     if (search) params.set('search', search)
     if (filter) params.set('filter', filter)
     const qs = params.toString()
-    return get(`/public/rent/dashboard/properties/${propertyId}${qs ? `?${qs}` : ''}`)
+    return get(`/rent/dashboard/properties/${propertyId}${qs ? `?${qs}` : ''}`)
   },
 
   addUnit: (propertyId: string, req: CreateUnitRequest): Promise<RentUnit> =>
-    post(`/public/rent/dashboard/properties/${propertyId}/units`, req),
+    post(`/rent/dashboard/properties/${propertyId}/units`, req),
 
   updateUnit: (propertyId: string, unitId: string, req: Partial<CreateUnitRequest>): Promise<RentUnit> =>
-    post(`/public/rent/dashboard/properties/${propertyId}/units/${unitId}/update`, req),
+    post(`/rent/dashboard/properties/${propertyId}/units/${unitId}/update`, req),
 
   updateProperty: (propertyId: string, req: UpdatePropertyRequest): Promise<RentProperty> =>
-    post(`/public/rent/dashboard/properties/${propertyId}/update`, req),
+    post(`/rent/dashboard/properties/${propertyId}/update`, req),
 
   generateChargeForUnit: (propertyId: string, unitId: string, req: GenerateChargesRequest): Promise<RentCharge> =>
-    post(`/public/rent/dashboard/properties/${propertyId}/units/${unitId}/charges/generate`, req),
+    post(`/rent/dashboard/properties/${propertyId}/units/${unitId}/charges/generate`, req),
 
   listUnits: (propertyId: string): Promise<RentUnit[]> =>
-    get(`/public/rent/dashboard/properties/${propertyId}/units`),
+    get(`/rent/dashboard/properties/${propertyId}/units`),
 
   addTenant: (propertyId: string, unitId: string, req: CreateTenantRequest): Promise<TenantSummary> =>
-    post(`/public/rent/dashboard/properties/${propertyId}/units/${unitId}/tenants`, req),
+    post(`/rent/dashboard/properties/${propertyId}/units/${unitId}/tenants`, req),
 
   deactivateTenant: (propertyId: string, unitId: string, tenantId: string): Promise<void> =>
-    post(`/public/rent/dashboard/properties/${propertyId}/units/${unitId}/tenants/${tenantId}/deactivate`),
+    post(`/rent/dashboard/properties/${propertyId}/units/${unitId}/tenants/${tenantId}/deactivate`),
 
   updateTenant: (propertyId: string, unitId: string, tenantId: string, req: UpdateTenantRequest): Promise<TenantSummary> =>
-    post(`/public/rent/dashboard/properties/${propertyId}/units/${unitId}/tenants/${tenantId}/update`, req),
+    post(`/rent/dashboard/properties/${propertyId}/units/${unitId}/tenants/${tenantId}/update`, req),
 
   grantAccess: (
     propertyId: string,
@@ -388,7 +388,7 @@ export const rentDashboardApi = {
     displayName?: string,
     permissions?: string[],
   ): Promise<PropertyAccessEntry> =>
-    post(`/public/rent/dashboard/properties/${propertyId}/access`, {
+    post(`/rent/dashboard/properties/${propertyId}/access`, {
       email,
       role: role || undefined,
       displayName: displayName || undefined,
@@ -405,7 +405,7 @@ export const rentDashboardApi = {
     if (to) qs.set('to', to)
     const q = qs.toString()
     return get(
-      `/public/rent/dashboard/properties/${encodeURIComponent(propertyId)}/accounting/summary${q ? `?${q}` : ''}`,
+      `/rent/dashboard/properties/${encodeURIComponent(propertyId)}/accounting/summary${q ? `?${q}` : ''}`,
     )
   },
 
@@ -420,7 +420,7 @@ export const rentDashboardApi = {
     if (opts?.size != null) qs.set('size', String(opts.size))
     const q = qs.toString()
     return get(
-      `/public/rent/dashboard/properties/${encodeURIComponent(propertyId)}/accounting/ledger${q ? `?${q}` : ''}`,
+      `/rent/dashboard/properties/${encodeURIComponent(propertyId)}/accounting/ledger${q ? `?${q}` : ''}`,
     )
   },
 
@@ -428,17 +428,17 @@ export const rentDashboardApi = {
     propertyId: string,
     req: CreatePropertyExpenseRequest,
   ): Promise<PropertyExpenseResponse> =>
-    post(`/public/rent/dashboard/properties/${encodeURIComponent(propertyId)}/accounting/expenses`, req),
+    post(`/rent/dashboard/properties/${encodeURIComponent(propertyId)}/accounting/expenses`, req),
 
   listAccess: (propertyId: string): Promise<PropertyAccessEntry[]> =>
-    get(`/public/rent/dashboard/properties/${propertyId}/access`),
+    get(`/rent/dashboard/properties/${propertyId}/access`),
 
   generateCharges: (propertyId: string, req: GenerateChargesRequest): Promise<RentCharge[]> =>
-    post(`/public/rent/dashboard/properties/${propertyId}/charges/generate`, req),
+    post(`/rent/dashboard/properties/${propertyId}/charges/generate`, req),
 
   listCharges: (propertyId: string, period?: string): Promise<RentCharge[]> => {
     const qs = period ? `?period=${encodeURIComponent(period)}` : ''
-    return get(`/public/rent/dashboard/properties/${propertyId}/charges${qs}`)
+    return get(`/rent/dashboard/properties/${propertyId}/charges${qs}`)
   },
 
   updateChargeStatus: (
@@ -447,7 +447,7 @@ export const rentDashboardApi = {
     status: string,
     notes?: string,
   ): Promise<RentCharge> =>
-    post(`/public/rent/dashboard/properties/${propertyId}/charges/${chargeId}/status`, {
+    post(`/rent/dashboard/properties/${propertyId}/charges/${chargeId}/status`, {
       status,
       notes,
     }),
@@ -463,7 +463,7 @@ export const rentDashboardApi = {
     size = 300,
   ): string => {
     // We can't add auth headers via <a href>; use downloadUnitQr for authenticated downloads.
-    return `${BASE}/public/rent/dashboard/properties/${encodeURIComponent(propertyId)}/units/${encodeURIComponent(unitId)}/qr?format=${format}&size=${size}`
+    return `${BASE}/rent/dashboard/properties/${encodeURIComponent(propertyId)}/units/${encodeURIComponent(unitId)}/qr?format=${format}&size=${size}`
   },
 
   /**
@@ -480,7 +480,7 @@ export const rentDashboardApi = {
       const authHeaders = await resolveAuthHeaders()
       if (Object.keys(authHeaders).length === 0) return
       const res = await fetch(
-        `${BASE}/public/rent/dashboard/properties/${encodeURIComponent(propertyId)}/units/${encodeURIComponent(unitId)}/qr?format=${format}&size=${size}`,
+        `${BASE}/rent/dashboard/properties/${encodeURIComponent(propertyId)}/units/${encodeURIComponent(unitId)}/qr?format=${format}&size=${size}`,
         { headers: authHeaders },
       )
       if (!res.ok) throw new Error(`QR download failed: ${res.status}`)
@@ -502,7 +502,7 @@ export const rentDashboardApi = {
       const authHeaders = await resolveAuthHeaders()
       if (Object.keys(authHeaders).length === 0) return
       const res = await fetch(
-        `${BASE}/public/rent/dashboard/properties/${encodeURIComponent(propertyId)}/qr-bulk`,
+        `${BASE}/rent/dashboard/properties/${encodeURIComponent(propertyId)}/qr-bulk`,
         { headers: authHeaders },
       )
       if (!res.ok) throw new Error(`Bulk QR PDF failed: ${res.status}`)
@@ -526,7 +526,7 @@ export const rentDashboardApi = {
       const authHeaders = await resolveAuthHeaders()
       if (Object.keys(authHeaders).length === 0) return
       const res = await fetch(
-        `${BASE}/public/rent/dashboard/properties/${encodeURIComponent(propertyId)}/export${period ? `?period=${encodeURIComponent(period)}` : ''}`,
+        `${BASE}/rent/dashboard/properties/${encodeURIComponent(propertyId)}/export${period ? `?period=${encodeURIComponent(period)}` : ''}`,
         { headers: authHeaders },
       )
       if (!res.ok) throw new Error(`Export failed: ${res.status}`)
@@ -544,7 +544,7 @@ export const rentDashboardApi = {
 
   /** List all maintenance requests for a property (landlord dashboard). */
   listMaintenance: (propertyId: string): Promise<MaintenanceRequest[]> =>
-    get(`/public/rent/dashboard/properties/${encodeURIComponent(propertyId)}/maintenance`),
+    get(`/rent/dashboard/properties/${encodeURIComponent(propertyId)}/maintenance`),
 
   /** Update the status of a maintenance request (landlord). */
   updateMaintenanceStatus: (
@@ -553,7 +553,7 @@ export const rentDashboardApi = {
     status: string,
   ): Promise<MaintenanceRequest> =>
     post(
-      `/public/rent/dashboard/properties/${encodeURIComponent(propertyId)}/maintenance/${encodeURIComponent(requestId)}/status`,
+      `/rent/dashboard/properties/${encodeURIComponent(propertyId)}/maintenance/${encodeURIComponent(requestId)}/status`,
       { status },
     ),
 
@@ -562,7 +562,7 @@ export const rentDashboardApi = {
   /** Portfolio aggregates, or a single property's when propertyId is given. */
   getReports: (propertyId?: string): Promise<ReportsResponse> => {
     const qs = propertyId ? `?propertyId=${encodeURIComponent(propertyId)}` : ''
-    return get(`/public/rent/dashboard/reports${qs}`)
+    return get(`/rent/dashboard/reports${qs}`)
   },
 
   /**
@@ -574,89 +574,89 @@ export const rentDashboardApi = {
     if (period) params.set('period', period)
     if (months) params.set('months', String(months))
     const qs = params.toString()
-    return get(`/public/rent/dashboard/rent-book${qs ? `?${qs}` : ''}`)
+    return get(`/rent/dashboard/rent-book${qs ? `?${qs}` : ''}`)
   },
 
   /** JSON statement rows for a month; the UI renders print/CSV output. */
   getStatement: (propertyId: string, period?: string): Promise<StatementResponse> => {
     const qs = period ? `?period=${encodeURIComponent(period)}` : ''
-    return get(`/public/rent/dashboard/properties/${encodeURIComponent(propertyId)}/statement${qs}`)
+    return get(`/rent/dashboard/properties/${encodeURIComponent(propertyId)}/statement${qs}`)
   },
 
   /** Active lease for a unit (404 when the unit has none). */
   getUnitLease: (propertyId: string, unitId: string): Promise<LeaseResponse> =>
-    get(`/public/rent/dashboard/properties/${encodeURIComponent(propertyId)}/units/${encodeURIComponent(unitId)}/lease`),
+    get(`/rent/dashboard/properties/${encodeURIComponent(propertyId)}/units/${encodeURIComponent(unitId)}/lease`),
 
   renewLease: (propertyId: string, leaseId: string, termMonths: number): Promise<LeaseResponse> =>
-    post(`/public/rent/dashboard/properties/${encodeURIComponent(propertyId)}/leases/${encodeURIComponent(leaseId)}/renew`, { termMonths }),
+    post(`/rent/dashboard/properties/${encodeURIComponent(propertyId)}/leases/${encodeURIComponent(leaseId)}/renew`, { termMonths }),
 
   giveNotice: (propertyId: string, leaseId: string, effectiveDate: string, reason: string): Promise<LeaseResponse> =>
-    post(`/public/rent/dashboard/properties/${encodeURIComponent(propertyId)}/leases/${encodeURIComponent(leaseId)}/give-notice`, {
+    post(`/rent/dashboard/properties/${encodeURIComponent(propertyId)}/leases/${encodeURIComponent(leaseId)}/give-notice`, {
       effectiveDate,
       reason,
     }),
 
   terminateLease: (propertyId: string, leaseId: string, reason?: string): Promise<LeaseResponse> =>
-    post(`/public/rent/dashboard/properties/${encodeURIComponent(propertyId)}/leases/${encodeURIComponent(leaseId)}/terminate`, { reason: reason || null }),
+    post(`/rent/dashboard/properties/${encodeURIComponent(propertyId)}/leases/${encodeURIComponent(leaseId)}/terminate`, { reason: reason || null }),
 
   /** Overdue-charge worklist, optionally scoped to one property. */
   getCollections: (propertyId?: string): Promise<CollectionItem[]> => {
     const qs = propertyId ? `?propertyId=${encodeURIComponent(propertyId)}` : ''
-    return get(`/public/rent/dashboard/collections${qs}`)
+    return get(`/rent/dashboard/collections${qs}`)
   },
 
   /** Marks an overdue charge as contacted (optionally with a note). */
   collectionsTouch: (propertyId: string, chargeId: number, note?: string): Promise<CollectionItem> =>
-    post(`/public/rent/dashboard/properties/${encodeURIComponent(propertyId)}/charges/${chargeId}/collections-touch`, { note: note || null }),
+    post(`/rent/dashboard/properties/${encodeURIComponent(propertyId)}/charges/${chargeId}/collections-touch`, { note: note || null }),
 
   revokeAccess: (propertyId: string, email: string): Promise<void> =>
-    post(`/public/rent/dashboard/properties/${encodeURIComponent(propertyId)}/access/revoke`, { email }),
+    post(`/rent/dashboard/properties/${encodeURIComponent(propertyId)}/access/revoke`, { email }),
 
   /** Change a member's role, or pass active=false to revoke. */
   patchAccess: (propertyId: string, req: UpdateAccessRequest): Promise<PropertyAccessEntry> =>
-    patch(`/public/rent/dashboard/properties/${encodeURIComponent(propertyId)}/access`, req),
+    patch(`/rent/dashboard/properties/${encodeURIComponent(propertyId)}/access`, req),
 
   /** Kanban update: status / priority / assignee / board order (all optional). */
   patchMaintenance: (propertyId: string, requestId: string, req: PatchMaintenanceRequest): Promise<MaintenanceRequest> =>
-    patch(`/public/rent/dashboard/properties/${encodeURIComponent(propertyId)}/maintenance/${encodeURIComponent(requestId)}`, req),
+    patch(`/rent/dashboard/properties/${encodeURIComponent(propertyId)}/maintenance/${encodeURIComponent(requestId)}`, req),
 
   listViewingLeads: (propertyId: string, status?: string): Promise<ViewingLead[]> => {
     const qs = status ? `?status=${encodeURIComponent(status)}` : ''
-    return get(`/public/rent/dashboard/properties/${encodeURIComponent(propertyId)}/viewing-leads${qs}`)
+    return get(`/rent/dashboard/properties/${encodeURIComponent(propertyId)}/viewing-leads${qs}`)
   },
 
   createViewingLead: (propertyId: string, req: CreateViewingLeadRequest): Promise<ViewingLead> =>
-    post(`/public/rent/dashboard/properties/${encodeURIComponent(propertyId)}/viewing-leads`, req),
+    post(`/rent/dashboard/properties/${encodeURIComponent(propertyId)}/viewing-leads`, req),
 
   patchViewingLead: (propertyId: string, leadId: string, req: UpdateViewingLeadRequest): Promise<ViewingLead> =>
-    patch(`/public/rent/dashboard/properties/${encodeURIComponent(propertyId)}/viewing-leads/${encodeURIComponent(leadId)}`, req),
+    patch(`/rent/dashboard/properties/${encodeURIComponent(propertyId)}/viewing-leads/${encodeURIComponent(leadId)}`, req),
 
   /** Utility / other / deposit charge outside the monthly rent cycle. */
   createAdhocCharge: (propertyId: string, req: AdhocChargeRequest): Promise<RentCharge> =>
-    post(`/public/rent/dashboard/properties/${encodeURIComponent(propertyId)}/charges/adhoc`, req),
+    post(`/rent/dashboard/properties/${encodeURIComponent(propertyId)}/charges/adhoc`, req),
 
   /** Bill every occupied unit the same utility/other amount (property Config). */
   createUtilityChargeForOccupied: (
     propertyId: string,
     req: PropertyUtilityChargeRequest,
   ): Promise<PropertyUtilityChargeResponse> =>
-    post(`/public/rent/dashboard/properties/${encodeURIComponent(propertyId)}/charges/utility-all`, req),
+    post(`/rent/dashboard/properties/${encodeURIComponent(propertyId)}/charges/utility-all`, req),
 
   getDepositLedger: (propertyId: string, unitId: string): Promise<DepositLedgerResponse> =>
-    get(`/public/rent/dashboard/properties/${encodeURIComponent(propertyId)}/units/${encodeURIComponent(unitId)}/deposit-ledger`),
+    get(`/rent/dashboard/properties/${encodeURIComponent(propertyId)}/units/${encodeURIComponent(unitId)}/deposit-ledger`),
 
   addDepositLedgerEntry: (
     propertyId: string,
     unitId: string,
     req: DepositLedgerRequest,
   ): Promise<DepositLedgerResponse> =>
-    post(`/public/rent/dashboard/properties/${encodeURIComponent(propertyId)}/units/${encodeURIComponent(unitId)}/deposit-ledger`, req),
+    post(`/rent/dashboard/properties/${encodeURIComponent(propertyId)}/units/${encodeURIComponent(unitId)}/deposit-ledger`, req),
 
   getChecklist: (propertyId: string, leaseId: string, type: 'MOVE_IN' | 'MOVE_OUT'): Promise<Checklist> =>
-    get(`/public/rent/dashboard/properties/${encodeURIComponent(propertyId)}/leases/${encodeURIComponent(leaseId)}/checklist?type=${type}`),
+    get(`/rent/dashboard/properties/${encodeURIComponent(propertyId)}/leases/${encodeURIComponent(leaseId)}/checklist?type=${type}`),
 
   patchChecklistItem: (propertyId: string, leaseId: string, checklistId: string, itemId: string, done: boolean): Promise<Checklist> =>
-    patch(`/public/rent/dashboard/properties/${encodeURIComponent(propertyId)}/leases/${encodeURIComponent(leaseId)}/checklist/${encodeURIComponent(checklistId)}/items/${encodeURIComponent(itemId)}`, { done }),
+    patch(`/rent/dashboard/properties/${encodeURIComponent(propertyId)}/leases/${encodeURIComponent(leaseId)}/checklist/${encodeURIComponent(checklistId)}/items/${encodeURIComponent(itemId)}`, { done }),
 
   // ── Broadcast endpoints (rent dashboard — create messages for tenants) ───
 
@@ -684,35 +684,35 @@ export const rentDashboardApi = {
       targetUnitIds: req.targetUnitIds || [],
     }
     return post(
-      `/public/rent/dashboard/properties/${encodeURIComponent(propertyId)}/broadcasts`,
+      `/rent/dashboard/properties/${encodeURIComponent(propertyId)}/broadcasts`,
       backendReq,
     )
   },
 
   /** List broadcasts for a property (manager view). */
   listBroadcasts: (propertyId: string): Promise<unknown> =>
-    get(`/public/rent/dashboard/properties/${encodeURIComponent(propertyId)}/broadcasts`),
+    get(`/rent/dashboard/properties/${encodeURIComponent(propertyId)}/broadcasts`),
 
   /** Get broadcast details with read tracking. */
   getBroadcast: (propertyId: string, broadcastId: string): Promise<unknown> =>
     get(
-      `/public/rent/dashboard/properties/${encodeURIComponent(propertyId)}/broadcasts/${encodeURIComponent(broadcastId)}`,
+      `/rent/dashboard/properties/${encodeURIComponent(propertyId)}/broadcasts/${encodeURIComponent(broadcastId)}`,
     ),
 
   /** Get broadcast read receipts. */
   getBroadcastReceipts: (propertyId: string, broadcastId: string): Promise<unknown> =>
     get(
-      `/public/rent/dashboard/properties/${encodeURIComponent(propertyId)}/broadcasts/${encodeURIComponent(broadcastId)}/receipts`,
+      `/rent/dashboard/properties/${encodeURIComponent(propertyId)}/broadcasts/${encodeURIComponent(broadcastId)}/receipts`,
     ),
 
   /** Get broadcast analytics/stats. */
   getBroadcastStats: (propertyId: string): Promise<unknown> =>
-    get(`/public/rent/dashboard/properties/${encodeURIComponent(propertyId)}/broadcasts-stats`),
+    get(`/rent/dashboard/properties/${encodeURIComponent(propertyId)}/broadcasts-stats`),
 
   /** Cancel a scheduled broadcast. */
   cancelBroadcast: (propertyId: string, broadcastId: string): Promise<void> =>
     post(
-      `/public/rent/dashboard/properties/${encodeURIComponent(propertyId)}/broadcasts/${encodeURIComponent(broadcastId)}/cancel`,
+      `/rent/dashboard/properties/${encodeURIComponent(propertyId)}/broadcasts/${encodeURIComponent(broadcastId)}/cancel`,
     ),
 
   /** Platform announcements from admin → property managers. */
@@ -730,7 +730,7 @@ export const rentDashboardApi = {
     }),
 
   screenTenant: (nin: string, propertyId?: string): Promise<TenantScreeningResult> =>
-    post('/public/rent/dashboard/tenant-screening', { nin, propertyId: propertyId || undefined }),
+    post('/rent/dashboard/tenant-screening', { nin, propertyId: propertyId || undefined }),
 }
 
 // ── Tenant broadcast API (pay-token inbox) ────────────────────────────────────

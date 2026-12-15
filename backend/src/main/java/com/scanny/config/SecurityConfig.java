@@ -3,6 +3,7 @@ package com.scanny.config;
 import com.scanny.api.ApiErrorWriter;
 import com.scanny.api.ErrorCode;
 import com.scanny.security.AdminPermissionFilter;
+import com.scanny.security.RentAccessKeyAuthFilter;
 import com.scanny.security.StaffSessionAuthFilter;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationContext;
@@ -49,13 +50,16 @@ public class SecurityConfig {
 
     private final ApiErrorWriter apiErrorWriter;
     private final StaffSessionAuthFilter staffSessionAuthFilter;
+    private final RentAccessKeyAuthFilter rentAccessKeyAuthFilter;
     private final ApplicationContext applicationContext;
 
     public SecurityConfig(ApiErrorWriter apiErrorWriter,
                           StaffSessionAuthFilter staffSessionAuthFilter,
+                          RentAccessKeyAuthFilter rentAccessKeyAuthFilter,
                           ApplicationContext applicationContext) {
         this.apiErrorWriter = apiErrorWriter;
         this.staffSessionAuthFilter = staffSessionAuthFilter;
+        this.rentAccessKeyAuthFilter = rentAccessKeyAuthFilter;
         this.applicationContext = applicationContext;
     }
 
@@ -125,12 +129,13 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/api/tickets/public/**").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/tickets/public/**").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/consents/cookies").permitAll()
+                // Rent dashboard: JWT RENT_MANAGER or legacy X-Rent-Access-Key (filter) — not public.
+                .requestMatchers("/api/rent/dashboard/**").hasAnyRole("RENT_MANAGER", "ADMIN")
+                .requestMatchers("/api/public/rent/dashboard/**").hasAnyRole("RENT_MANAGER", "ADMIN")
                 .requestMatchers(HttpMethod.GET, "/api/public/**").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/public/**").permitAll()
-                // Rent dashboard PATCH/DELETE: auth (JWT or X-Rent-Access-Key) is resolved in the controller,
-                // same as the GET/POST endpoints above.
-                .requestMatchers(HttpMethod.PATCH, "/api/public/rent/dashboard/**").permitAll()
-                .requestMatchers(HttpMethod.DELETE, "/api/public/rent/dashboard/**").permitAll()
+                .requestMatchers(HttpMethod.PATCH, "/api/public/**").authenticated()
+                .requestMatchers(HttpMethod.DELETE, "/api/public/**").authenticated()
                 // Temporary: allow public create-event image search (tighten later)
                 .requestMatchers(HttpMethod.GET, "/api/businesses/*/announcements/public").permitAll()
                 .requestMatchers("/api/images/**").permitAll()
@@ -146,6 +151,7 @@ public class SecurityConfig {
                 .requestMatchers("/api/auth/staff/**").hasRole("STAFF")
                 .requestMatchers("/api/auth/rent-manager/**").hasRole("RENT_MANAGER")
                 .requestMatchers("/api/properties/*/broadcasts/**").hasRole("RENT_MANAGER")
+                // Prefer /api/public/rent/pay/{token}/broadcasts — raw tenantId inbox requires pay-token header.
                 .requestMatchers("/api/tenants/*/broadcasts/**").permitAll()
                 .requestMatchers("/api/businesses/*/operations/branches").hasRole("MERCHANT")
                 .requestMatchers("/api/businesses/*/operations/**").hasAnyRole("MERCHANT", "STAFF_MANAGER", "STAFF", "ADMIN")
@@ -171,6 +177,7 @@ public class SecurityConfig {
                 .accessDeniedHandler((request, response, accessDeniedException) ->
                         apiErrorWriter.write(request, response, ErrorCode.FORBIDDEN))
             )
+            .addFilterBefore(rentAccessKeyAuthFilter, BearerTokenAuthenticationFilter.class)
             .addFilterAfter(staffSessionAuthFilter, BearerTokenAuthenticationFilter.class)
             .addFilterAfter(adminPermissionFilter(), StaffSessionAuthFilter.class);
 

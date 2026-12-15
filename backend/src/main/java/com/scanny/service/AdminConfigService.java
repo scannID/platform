@@ -10,6 +10,7 @@ import com.scanny.repository.OrderRepository;
 import com.scanny.repository.PlatformConfigRepository;
 import com.scanny.repository.QrScanEventRepository;
 import com.scanny.repository.TicketScanRepository;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,8 +28,12 @@ public class AdminConfigService {
         "platform", "auth", "payments", "orders", "qr", "notifications", "features", "ticketing"
     );
 
+    private static final String DANGER_ZONE_REDACTED = "***";
+
     // injected below — field declared ahead of DEFAULTS to keep constructor tidy
     private final SystemBusyModeService systemBusyModeService;
+    /** Preferred source for destructive-action password (never returned via GET). */
+    private final String dangerZonePasswordEnv;
 
     private static final Map<String, Map<String, Object>> DEFAULTS = Map.of(
         "platform", Map.of(
@@ -36,7 +41,8 @@ public class AdminConfigService {
             "supportEmail", "support@scanny.app",
             "qrScanBaseUrl", "http://localhost:5173/b",
             "merchantPortalUrl", "http://localhost:5173",
-            "dangerZonePassword", "koddly123"
+            // Empty by default — set via SCANNY_DANGER_ZONE_PASSWORD or platform config PUT.
+            "dangerZonePassword", ""
         ),
         "auth", Map.of(
             "keycloakUrl", "http://localhost:8080",
@@ -110,7 +116,8 @@ public class AdminConfigService {
         QrScanEventRepository qrScanEventRepository,
         ObjectMapper objectMapper,
         AuditService auditService,
-        @Lazy SystemBusyModeService systemBusyModeService
+        @Lazy SystemBusyModeService systemBusyModeService,
+        @Value("${scanny.admin.danger-zone-password:}") String dangerZonePasswordEnv
     ) {
         this.platformConfigRepository = platformConfigRepository;
         this.businessRepository = businessRepository;
@@ -120,6 +127,7 @@ public class AdminConfigService {
         this.objectMapper = objectMapper;
         this.auditService = auditService;
         this.systemBusyModeService = systemBusyModeService;
+        this.dangerZonePasswordEnv = dangerZonePasswordEnv != null ? dangerZonePasswordEnv.trim() : "";
     }
 
     @Transactional(readOnly = true)
@@ -135,15 +143,35 @@ public class AdminConfigService {
     public AdminConfigDtos.ConfigSectionResponse getSectionConfig(String section) {
         String key = normalizeSection(section);
         PlatformConfig stored = platformConfigRepository.findById(key).orElse(null);
+        Map<String, Object> payload;
+        String updatedAt = null;
+        String updatedBy = null;
         if (stored == null) {
-            return new AdminConfigDtos.ConfigSectionResponse(key, new LinkedHashMap<>(DEFAULTS.get(key)), null, null);
+            payload = new LinkedHashMap<>(DEFAULTS.get(key));
+        } else {
+            payload = parsePayload(stored.getPayload(), key);
+            updatedAt = stored.getUpdatedAt() != null ? stored.getUpdatedAt().toString() : null;
+            updatedBy = stored.getUpdatedBy();
         }
-        return new AdminConfigDtos.ConfigSectionResponse(
-            key,
-            parsePayload(stored.getPayload(), key),
-            stored.getUpdatedAt() != null ? stored.getUpdatedAt().toString() : null,
-            stored.getUpdatedBy()
-        );
+        return new AdminConfigDtos.ConfigSectionResponse(key, redactSecrets(key, payload), updatedAt, updatedBy);
+    }
+
+    private Map<String, Object> redactSecrets(String section, Map<String, Object> payload) {
+        if (!"platform".equals(section) || payload == null) {
+            return payload;
+        }
+        Map<String, Object> copy = new LinkedHashMap<>(payload);
+        Object raw = copy.get("dangerZonePassword");
+        boolean configured = (dangerZonePasswordEnv != null && !dangerZonePasswordEnv.isBlank())
+                || (raw instanceof String s && !s.isBlank());
+        if (configured) {
+            copy.put("dangerZonePassword", DANGER_ZONE_REDACTED);
+            copy.put("dangerZonePasswordSet", true);
+        } else {
+            copy.put("dangerZonePassword", "");
+            copy.put("dangerZonePasswordSet", false);
+        }
+        return copy;
     }
 
     @Transactional
@@ -154,6 +182,24 @@ public class AdminConfigService {
         }
 
         Map<String, Object> merged = new LinkedHashMap<>(DEFAULTS.get(key));
+        // Preserve existing danger password when UI posts the redacted placeholder.
+        if ("platform".equals(key)) {
+            PlatformConfig existing = platformConfigRepository.findById(key).orElse(null);
+            if (existing != null) {
+                Map<String, Object> current = parsePayload(existing.getPayload(), key);
+                Object incoming = config.get("dangerZonePassword");
+                if (incoming == null
+                        || DANGER_ZONE_REDACTED.equals(String.valueOf(incoming))
+                        || String.valueOf(incoming).isBlank()) {
+                    Object keep = current.get("dangerZonePassword");
+                    if (keep != null) {
+                        config = new LinkedHashMap<>(config);
+                        config.put("dangerZonePassword", keep);
+                    }
+                }
+            }
+            config.remove("dangerZonePasswordSet");
+        }
         merged.putAll(config);
 
         PlatformConfig entity = platformConfigRepository.findById(key).orElseGet(PlatformConfig::new);
@@ -179,8 +225,8 @@ public class AdminConfigService {
 
     /**
      * Verifies the danger-zone password before executing a destructive action.
-     * The password is stored in the "platform" config section under "dangerZonePassword"
-     * and defaults to "koddly123" — it should be changed after first login.
+     * Preference order: {@code SCANNY_DANGER_ZONE_PASSWORD} / {@code scanny.admin.danger-zone-password},
+     * then platform config {@code dangerZonePassword}. No weak built-in default.
      */
     private void verifyDangerZoneAccess(String action, String password) {
         // Rate limit: max 5 failed attempts per 60s
@@ -203,17 +249,10 @@ public class AdminConfigService {
             throw new ApiException(403, "Danger zone password is required.");
         }
 
-        // Read the stored password from platform config
-        PlatformConfig stored = platformConfigRepository.findById("platform").orElse(null);
-        String expected = "koddly123"; // fallback default
-        if (stored != null && stored.getPayload() != null) {
-            try {
-                @SuppressWarnings("unchecked")
-                Map<String, Object> payload = objectMapper.readValue(stored.getPayload(),
-                    new TypeReference<Map<String, Object>>() {});
-                Object configured = payload.get("dangerZonePassword");
-                if (configured instanceof String s && !s.isBlank()) expected = s;
-            } catch (Exception ignored) {}
+        String expected = resolveDangerZonePassword();
+        if (expected == null || expected.isBlank()) {
+            throw new ApiException(403,
+                "Danger zone password is not configured. Set SCANNY_DANGER_ZONE_PASSWORD or platform.dangerZonePassword.");
         }
 
         if (!password.equals(expected)) {
@@ -224,6 +263,24 @@ public class AdminConfigService {
         // Reset attempts on success
         passwordAttempts.set(0);
         lastDangerActionAt = now;
+    }
+
+    private String resolveDangerZonePassword() {
+        if (dangerZonePasswordEnv != null && !dangerZonePasswordEnv.isBlank()) {
+            return dangerZonePasswordEnv;
+        }
+        PlatformConfig stored = platformConfigRepository.findById("platform").orElse(null);
+        if (stored != null && stored.getPayload() != null) {
+            try {
+                Map<String, Object> payload = objectMapper.readValue(stored.getPayload(),
+                    new TypeReference<Map<String, Object>>() {});
+                Object configured = payload.get("dangerZonePassword");
+                if (configured instanceof String s && !s.isBlank() && !DANGER_ZONE_REDACTED.equals(s)) {
+                    return s;
+                }
+            } catch (Exception ignored) {}
+        }
+        return "";
     }
 
     @Transactional

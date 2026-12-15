@@ -15,6 +15,10 @@ public final class CrmWhatsAppTemplates {
     public static final String WINBACK = "winback";
     public static final String CAMPAIGN = "campaign";
     public static final String HISTORY_OTP = "history_otp";
+    /** Rent overdue / urgent dispatch / manager broadcast. */
+    public static final String RENT_URGENT = "rent_urgent";
+    /** Lease ending soon / notice to vacate. */
+    public static final String RENT_LEASE_EXPIRY = "rent_lease_expiry";
 
     private static final Map<String, String> ALIASES = Map.ofEntries(
             Map.entry("welcome", WELCOME),
@@ -28,7 +32,13 @@ public final class CrmWhatsAppTemplates {
             Map.entry("campaign", CAMPAIGN),
             Map.entry("crm_campaign", CAMPAIGN),
             Map.entry("history_otp", HISTORY_OTP),
-            Map.entry("crm_history_otp", HISTORY_OTP)
+            Map.entry("crm_history_otp", HISTORY_OTP),
+            Map.entry("rent_urgent", RENT_URGENT),
+            Map.entry("rent_overdue", RENT_URGENT),
+            Map.entry("rent_broadcast", RENT_URGENT),
+            Map.entry("rent_lease_expiry", RENT_LEASE_EXPIRY),
+            Map.entry("rent_lease", RENT_LEASE_EXPIRY),
+            Map.entry("lease_end", RENT_LEASE_EXPIRY)
     );
 
     private CrmWhatsAppTemplates() {

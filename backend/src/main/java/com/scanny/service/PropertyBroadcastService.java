@@ -388,31 +388,39 @@ public class PropertyBroadcastService {
 
     private void sendWhatsAppBroadcast(PropertyBroadcast broadcast, RentTenant tenant) {
         String propertyName = broadcast.getProperty().getName();
-        String priorityEmoji = switch (broadcast.getPriority()) {
-            case "URGENT" -> "🚨 ";
-            case "IMPORTANT" -> "⚠️ ";
-            default -> "ℹ️ ";
-        };
+        String unitNumber = tenant.getUnit() != null ? tenant.getUnit().getUnitNumber() : "";
+        String title = broadcast.getTitle() != null ? broadcast.getTitle() : "Property notice";
+        String body = broadcast.getBody() != null ? broadcast.getBody() : "";
+        String preview = title + " | " + propertyName + " | Unit " + unitNumber;
 
-        String message = String.format("""
-                %s*%s*
-                
-                %s
-                
-                📍 %s
-                🏢 %s
-                
-                _This is an automated message from your property manager_
-                """,
-                priorityEmoji,
-                broadcast.getTitle(),
-                broadcast.getBody(),
-                propertyName,
-                tenant.getUnit().getUnitNumber()
-        );
+        // Meta utility template params: name, property, unit, short message, link/cta.
+        String tenantName = tenant.getName() != null && !tenant.getName().isBlank()
+                ? tenant.getName().trim()
+                : "there";
+        String shortBody = body.length() > 120 ? body.substring(0, 117) + "…" : body;
+        String payLink = tenant.getPayToken() != null && !tenant.getPayToken().isBlank()
+                ? "pay/" + tenant.getPayToken()
+                : "open Kode rent";
 
-        log.info("Sending WhatsApp broadcast to {}: {}", tenant.getPhone(), broadcast.getTitle());
-        whatsAppService.sendText(tenant.getPhone(), message);
+        String templateKey = "URGENT".equalsIgnoreCase(broadcast.getPriority())
+                || title.toLowerCase(Locale.ROOT).contains("lease")
+                ? (title.toLowerCase(Locale.ROOT).contains("lease")
+                    ? com.scanny.crm.CrmWhatsAppTemplates.RENT_LEASE_EXPIRY
+                    : com.scanny.crm.CrmWhatsAppTemplates.RENT_URGENT)
+                : com.scanny.crm.CrmWhatsAppTemplates.RENT_URGENT;
+
+        log.info("Sending WhatsApp broadcast template={} to {}: {}",
+                templateKey, tenant.getPhone(), broadcast.getTitle());
+        try {
+            whatsAppService.sendCrmTemplate(
+                    tenant.getPhone(),
+                    templateKey,
+                    List.of(tenantName, propertyName, unitNumber, shortBody, payLink),
+                    preview
+            );
+        } catch (Exception ex) {
+            log.warn("WhatsApp broadcast failed for tenant {}: {}", tenant.getId(), ex.getMessage());
+        }
     }
 
     private void sendEmailBroadcast(PropertyBroadcast broadcast, RentTenant tenant) {
