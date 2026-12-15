@@ -15,7 +15,7 @@ export function PortfolioList({
   onAddProperty: () => void
 }) {
   const pg = usePagination(portfolio, {
-    initialPageSize: 20,
+    initialPageSize: 10,
     resetKey: portfolio.length,
   })
 

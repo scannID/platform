@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { CalendarDays, MapPin, Tag, Ticket, X } from 'lucide-react'
+import { PaginationBar } from '../components/PaginationBar'
+import { usePagination } from '../hooks/usePagination'
 import { promotionsApi } from '../api/services'
 import type { NearbyPromotedEvent } from '../api/types'
 
@@ -112,6 +114,7 @@ export function EventsNearbyPanel({
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const fetchedRef = useRef(false)
+  const eventsPg = usePagination(events, { initialPageSize: 10 })
 
   useEffect(() => {
     if (!open || fetchedRef.current) return
@@ -206,9 +209,10 @@ export function EventsNearbyPanel({
 
         {!loading && events.length > 0 && (
           <div className="en-list">
-            {events.map((ev) => (
+            {eventsPg.pageItems.map((ev) => (
               <EventCard key={ev.promotionId} event={ev} onBuy={handleBuy} />
             ))}
+            <PaginationBar pagination={eventsPg} hideWhenEmpty={false} />
           </div>
         )}
       </div>

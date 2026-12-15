@@ -94,13 +94,13 @@ export function PropertyView({ propertyId, role, onBack, onDataChanged, initialT
 
   const units = dashboard?.units ?? []
   const unitsPg = usePagination(units, {
-    initialPageSize: 20,
+    initialPageSize: 10,
     resetKey: `${propertyId}:${units.length}:${period}`,
   })
 
   const recentPayments = dashboard?.recentPayments ?? []
   const paymentsPg = usePagination(recentPayments, {
-    initialPageSize: 20,
+    initialPageSize: 10,
     resetKey: `${propertyId}:${recentPayments.length}:${period}`,
   })
 

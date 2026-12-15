@@ -11,7 +11,7 @@ import CategoryField from '../components/CategoryField'
 import { CatalogItemImageField } from '../components/CatalogItemImageField'
 import { CatalogItemGalleryField } from '../components/CatalogItemGalleryField'
 import { IngredientsEditor } from '../components/IngredientsEditor'
-import { businessCategories } from '../lib/catalogCategories'
+import { foodCategories, lodgingCategories } from '../lib/catalogCategories'
 import { effectivePrice } from '../lib/catalogPricing'
 import { currency } from '../lib/money'
 import { isHotelBusiness } from '../lib/businessType'
@@ -84,11 +84,9 @@ export function AddItemForm({
   const [item, setItem] = useState(() => catalogItemToFormState(initialItem, isLodging))
   const [submitted, setSubmitted] = useState(false)
   const [saving, setSaving] = useState(false)
-  const categories = businessCategories(business).filter((cat) => {
-    if (!isHotel) return true
-    const lodgingCats = cat === 'Rooms' || cat === 'Suites'
-    return isLodging ? lodgingCats || cat === item.category : !lodgingCats
-  })
+  const categories = isLodging
+    ? lodgingCategories(business, item.category)
+    : foodCategories(business)
 
   async function submitItem(event) {
     event.preventDefault()
@@ -236,7 +234,7 @@ export function AddItemForm({
             <div className="grid gap-1.5">
               <CategoryField
                 id={`${formId}-category`}
-                categories={categories.length ? categories : isLodging ? ['Rooms', 'Suites'] : []}
+                categories={categories}
                 value={item.category}
                 onChange={(category) => setItem({ ...item, category })}
                 onAddCategory={onAddCategory}

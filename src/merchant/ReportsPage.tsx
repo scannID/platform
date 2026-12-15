@@ -23,7 +23,7 @@ export function ReportsPage({ business, orders }: { business: Business; orders: 
   const completionRate = totalOrders > 0 ? (completedOrders / totalOrders) * 100 : 0
   const itemSales = reportData.itemSales
   const itemsPagination = usePagination(itemSales, {
-    initialPageSize: 20,
+    initialPageSize: 10,
     resetKey: timeRange,
   })
   const { pageItems: pagedItemSales } = itemsPagination
@@ -32,7 +32,7 @@ export function ReportsPage({ business, orders }: { business: Business; orders: 
   const ordersByStatus = reportData.ordersByStatus
   const statusOrders = ordersByStatus[selectedStatus] ?? []
   const statusOrdersPagination = usePagination(statusOrders, {
-    initialPageSize: 20,
+    initialPageSize: 10,
     resetKey: `${timeRange}|${selectedStatus}`,
   })
   const paymentTotal = paymentBreakdown.Paid + paymentBreakdown.Unpaid + paymentBreakdown.Refunded

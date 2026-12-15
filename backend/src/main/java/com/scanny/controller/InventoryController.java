@@ -119,6 +119,13 @@ public class InventoryController {
         return Map.of("items", inventoryService.listMovements(businessId, limit));
     }
 
+    @GetMapping("/unit-conversions")
+    public Map<String, List<InventoryDtos.UnitConversionResponse>> listUnitConversions(
+            @PathVariable String businessId
+    ) {
+        return Map.of("conversions", inventoryService.listUnitConversions(businessId));
+    }
+
     @GetMapping("/variance")
     public Map<String, List<InventoryDtos.VarianceRow>> variance(
             @PathVariable String businessId,

@@ -25,17 +25,16 @@ type RealtimeOptions = {
 function resolveWsBase(): string {
   const explicit = (import.meta.env.VITE_WS_BASE_URL as string | undefined)?.replace(/\/$/, '')
   if (typeof window !== 'undefined') {
-    const { protocol, host, hostname } = window.location
-    // Mirror the API client: an HTTPS page must not open a ws:// socket to the
-    // plain-HTTP backend, so ride the same origin and let the proxy forward it.
-    if (protocol === 'https:') return `wss://${host}`
+    const { protocol, host, hostname, port } = window.location
+    // Same-origin WS (Vite `/ws` proxy) — phones often can't open :4000 directly.
+    if (protocol === 'https:' || port === '5173' || port === '5174' || import.meta.env.DEV) {
+      return `${protocol === 'https:' ? 'wss' : 'ws'}://${host}`
+    }
     const isLocalOrLan =
       hostname === 'localhost' ||
       hostname === '127.0.0.1' ||
       /^\d{1,3}(?:\.\d{1,3}){3}$/.test(hostname)
     if (isLocalOrLan) {
-      // Match the API client: use the page host so phone/LAN access works
-      // even when Vite env still points at localhost.
       if (explicit && !/localhost|127\.0\.0\.1/.test(explicit)) return explicit
       const wsProtocol = protocol === 'https:' ? 'wss:' : 'ws:'
       return `${wsProtocol}//${hostname}:4000`

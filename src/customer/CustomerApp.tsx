@@ -6,7 +6,6 @@ import {
   businessApi,
   devicesApi,
   feesApi,
-  fxApi,
   ordersApi,
   announcementsApi,
   funnelApi,
@@ -63,6 +62,10 @@ import {
   updateReceiptStatus,
   type CustomerReceipt,
 } from './receipts'
+import {
+  getUnreadAnnouncementCount,
+  markAnnouncementsSeen,
+} from './announcementsSeen'
 import { useOrderTracking } from './useOrderTracking'
 import { isValidUgLocal } from '../lib/phone'
 import {
@@ -70,7 +73,6 @@ import {
   formatUgPhoneHint,
   getOrCreateDeviceId,
   DEFAULT_SERVICE_FEE_UGX,
-  setLiveUgxPerUsd,
   withServiceFee,
 } from './utils'
 import { DanceLoader } from '../components/DanceLoader'
@@ -155,7 +157,6 @@ export default function CustomerApp({
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [serviceFeeUgx, setServiceFeeUgx] = useState(DEFAULT_SERVICE_FEE_UGX)
-  const [, setFxTick] = useState(0)
 
   const [cart, setCart] = useState<Record<string, number>>(draft?.cart ?? {})
   const [selectedCategory, setSelectedCategory] = useState('all')
@@ -206,6 +207,7 @@ export default function CustomerApp({
   const [showWelcome, setShowWelcome] = useState(false)
   const [welcome, setWelcome] = useState<DeviceWelcome | null>(null)
   const [announcements, setAnnouncements] = useState<BusinessAnnouncement[]>([])
+  const [unreadAnnouncementCount, setUnreadAnnouncementCount] = useState(0)
   const [showAnnouncements, setShowAnnouncements] = useState(false)
 
   // ── Funnel nudge state ─────────────────────────────────────────────────────
@@ -447,27 +449,30 @@ export default function CustomerApp({
     }
   }, [])
 
-  useEffect(() => {
-    let cancelled = false
-    const refreshLiveFx = async () => {
-      try {
-        const rate = await fxApi.ugxPerUsd()
-        if (cancelled) return
-        setLiveUgxPerUsd(rate)
-        setFxTick((v) => v + 1)
-      } catch {
-        // keep last known rate or env fallback
+  /** Quiet menu refresh — used after a room is booked so it leaves Stay without a full reload. */
+  const refreshMenu = useCallback(async () => {
+    try {
+      const menu = await businessApi.getMenu(businessId, qrToken || undefined)
+      setItems(menu.items ?? [])
+      setPopularItems(menu.popular ?? [])
+      if (menu.business) {
+        const normalizedBusiness = {
+          ...menu.business,
+          type: normalizeBusinessType(menu.business.type),
+          items: menu.business.items ?? [],
+        }
+        setBusiness(normalizedBusiness)
+        applyOperationalStatus({
+          acceptingOrders: normalizedBusiness.acceptingOrders,
+          busyMode: normalizedBusiness.busyMode,
+          busyEtaMinutes: normalizedBusiness.busyEtaMinutes,
+          pauseMessage: normalizedBusiness.pauseMessage,
+        }, normalizedBusiness)
       }
+    } catch {
+      // Keep the current list; next visit will reload.
     }
-    void refreshLiveFx()
-    const id = window.setInterval(() => {
-      void refreshLiveFx()
-    }, 1000 * 60 * 5)
-    return () => {
-      cancelled = true
-      window.clearInterval(id)
-    }
-  }, [])
+  }, [businessId, qrToken, applyOperationalStatus])
 
   useEffect(() => {
     let cancelled = false
@@ -516,6 +521,7 @@ export default function CustomerApp({
     announcementsFetchedRef.current = true
     announcementsApi.listPublic(businessId).then((list) => {
       setAnnouncements(list)
+      setUnreadAnnouncementCount(getUnreadAnnouncementCount(businessId, list))
       // Announcements are available via the megaphone button (sheet only, not auto-shown)
     }).catch((err) => {
       if (import.meta.env.DEV) {
@@ -1179,6 +1185,18 @@ export default function CustomerApp({
           checkOutDate: stayItem.checkOutDate ?? null,
           nights: stayItem.nights ?? null,
         })
+        // Hide booked rooms immediately; confirm with a silent menu refresh.
+        const bookedIds = new Set(
+          cartItems.filter((item) => isLodgingItem(item)).map((item) => item.id),
+        )
+        if (bookedIds.size > 0) {
+          setItems((prev) =>
+            prev.map((item) =>
+              bookedIds.has(item.id) ? { ...item, roomStatus: 'BOOKED' as const } : item,
+            ),
+          )
+          void refreshMenu()
+        }
       }
       if (order.publicId) {
         setOrderPublicId(order.publicId)
@@ -1397,6 +1415,7 @@ export default function CustomerApp({
     setFeeConsent(false)
     setError(null)
     setStep('menu')
+    void refreshMenu()
   }
 
   function cancelFlow() {
@@ -1517,13 +1536,22 @@ export default function CustomerApp({
           ) : null}
           <button
             type="button"
-            className={`cm-track-btn${showAnnouncements ? ' active' : ''}${announcements.length > 0 ? ' cm-ann-btn--has' : ''}`}
-            onClick={() => setShowAnnouncements(true)}
-            aria-label={`${announcements.length} announcement${announcements.length === 1 ? '' : 's'}`}
+            className={`cm-track-btn${showAnnouncements ? ' active' : ''}${unreadAnnouncementCount > 0 ? ' cm-ann-btn--has' : ''}`}
+            onClick={() => {
+              setShowAnnouncements(true)
+              setUnreadAnnouncementCount(markAnnouncementsSeen(businessId, announcements))
+            }}
+            aria-label={
+              unreadAnnouncementCount > 0
+                ? `${unreadAnnouncementCount} unread announcement${unreadAnnouncementCount === 1 ? '' : 's'}`
+                : 'Announcements'
+            }
           >
             <Megaphone size={15} />
-            {announcements.length > 0 ? (
-              <span className="cm-badge">{announcements.length}</span>
+            {unreadAnnouncementCount > 0 ? (
+              <span className="cm-badge">
+                {unreadAnnouncementCount > 99 ? '99+' : unreadAnnouncementCount}
+              </span>
             ) : null}
           </button>
           {businessSupportsOffers(business.type) ? (

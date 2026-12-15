@@ -8,8 +8,9 @@ import {
 } from '@/components/ui/select'
 import { PaginationBar } from '../components/PaginationBar'
 import { BookedRoomsTab } from '../components/BookedRoomsTab'
+import CategoryManager from '../components/CategoryManager'
 import { useServerPagination } from '../hooks/useServerPagination'
-import { businessCategories } from '../lib/catalogCategories'
+import { foodCategories, lodgingCategories } from '../lib/catalogCategories'
 import { getCategoryImage } from '../lib/categoryImages'
 import { discountPercentOf, effectivePrice } from '../lib/catalogPricing'
 import { currency } from '../lib/money'
@@ -23,6 +24,7 @@ export function CatalogPage({
   business,
   onAddItem,
   onEditItem,
+  onAddCategory,
   Sparkline,
   initialSection,
   hideSectionTabs,
@@ -30,6 +32,7 @@ export function CatalogPage({
   business: Business
   onAddItem: (section: 'food' | 'lodging') => void
   onEditItem: (item: CatalogItem) => void
+  onAddCategory?: (name: string) => Promise<string[] | void>
   Sparkline: (props: { data: number[]; color?: string }) => ReactElement | null
   initialSection?: 'food' | 'lodging' | 'booked-rooms'
   /** When true, hide the Food / Rooms / Booked-rooms toggle buttons (sidebar handles it). */
@@ -40,12 +43,10 @@ export function CatalogPage({
     initialSection ?? 'food'
   )
   const categories = useMemo(() => {
-    const all = businessCategories(business)
-    if (!isHotel) return all
-    return all.filter((cat) => {
-      const lodging = cat === 'Rooms' || cat === 'Suites'
-      return catalogSection === 'lodging' ? lodging : !lodging
-    })
+    if (isHotel && catalogSection === 'lodging') {
+      return lodgingCategories(business)
+    }
+    return foodCategories(business)
   }, [business, isHotel, catalogSection])
 
   const [search, setSearch] = useState('')
@@ -59,7 +60,7 @@ export function CatalogPage({
   const filterResetKey = `${search}|${filterCategory}|${filterStatus}|${catalogSection}`
   const pagination = useServerPagination({
     totalItems,
-    initialPageSize: 20,
+    initialPageSize: 10,
     resetKey: filterResetKey,
   })
 
@@ -185,6 +186,17 @@ export function CatalogPage({
           <Sparkline data={Array.from({ length: 7 }, () => categories.length)} color="#0ea5e9" />
         </div>
       </section>
+
+      {onAddCategory && catalogSection !== 'booked-rooms' ? (
+        <div className="mb-4">
+          <CategoryManager
+            categories={categories}
+            onAddCategory={async (name) => {
+              await onAddCategory(name)
+            }}
+          />
+        </div>
+      ) : null}
 
         {/* Catalog grid */}
         <div className="overflow-hidden rounded-xl border border-border bg-card">

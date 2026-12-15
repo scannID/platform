@@ -5,7 +5,7 @@ import { usePagination, type UsePaginationOptions } from '../../hooks/usePaginat
 /** Client-side list paging that matches admin-console PaginationBar usage. */
 export function PagedList<T>({
   items,
-  initialPageSize = 20,
+  initialPageSize = 10,
   resetKey,
   pageSizeOptions,
   children,

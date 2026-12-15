@@ -35,11 +35,10 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * H2-only bulk seed: a second property company with 520+ units, mixed occupancy,
- * and current-period charges covering paid / due / overdue / partial for E2E testing.
+ * H2-only bulk seed: Qtyiema Properties — one company, multiple properties,
+ * ~520 units nested across those properties with mixed occupancy / payment states.
  *
- * <p>Login: {@code lakeview@scanny.local} / {@code Lakeview@2026!}
- * (also granted to {@code rentmanager@scanny.local}).
+ * <p>Login: {@code qtyiemaprops@scanny.local} / {@code QtyiemaProps@2026!}
  */
 @Component
 @Profile("h2")
@@ -48,10 +47,18 @@ public class DevRentBulkSeedRunner implements ApplicationRunner {
 
     private static final Logger log = LoggerFactory.getLogger(DevRentBulkSeedRunner.class);
 
-    public static final String ACCOUNT_ID = "RP-BULK-ACCT-LAKEVIEW";
-    public static final String PROPERTY_ID = "RP-BULK-PROP-LAKEVIEW";
-    public static final String ACCOUNT_EMAIL = "lakeview@scanny.local";
-    public static final int UNIT_COUNT = 520; // 26 floors × 20 units
+    public static final String ACCOUNT_ID = "RP-BULK-ACCT-QTYIEMA";
+    public static final String ACCOUNT_EMAIL = "qtyiemaprops@scanny.local";
+    public static final String ACCOUNT_PASSWORD_HINT = "QtyiemaProps@2026!";
+
+    /** Building blueprints — units are nested under each property. */
+    private static final BuildingSpec[] BUILDINGS = {
+            new BuildingSpec("RP-BULK-PROP-QTY-HEIGHTS", "Qtyiema Heights", "Plot 12, Kololo Road", "Kampala", 9, 20),
+            new BuildingSpec("RP-BULK-PROP-QTY-GARDENS", "Qtyiema Gardens", "Plot 44, Circular Rd", "Entebbe", 6, 20),
+            new BuildingSpec("RP-BULK-PROP-QTY-COURT", "Qtyiema Court", "Main St & Nile Ave", "Jinja", 5, 20),
+            new BuildingSpec("RP-BULK-PROP-QTY-RESIDENCES", "Qtyiema Residences", "Hill Road Estate", "Mbarara", 4, 20),
+            new BuildingSpec("RP-BULK-PROP-QTY-SUITES", "Qtyiema Suites", "Industrial Area Lane", "Kampala", 2, 20),
+    };
 
     private static final String[] FIRST = {
             "Amina", "Brian", "Carol", "Daniel", "Esther", "Francis", "Grace", "Hassan",
@@ -93,20 +100,23 @@ public class DevRentBulkSeedRunner implements ApplicationRunner {
     @Override
     @Transactional
     public void run(ApplicationArguments args) {
-        if (propertyRepository.existsById(PROPERTY_ID)) {
-            log.info("[DevRentBulkSeed] {} already present — skip", PROPERTY_ID);
+        if (accountRepository.existsById(ACCOUNT_ID)
+                || accountRepository.findByEmail(ACCOUNT_EMAIL).isPresent()) {
+            log.info("[DevRentBulkSeed] {} already present — skip", ACCOUNT_EMAIL);
             return;
         }
 
+        int totalUnits = 0;
+        for (BuildingSpec b : BUILDINGS) {
+            totalUnits += b.floors() * b.unitsPerFloor();
+        }
+
         long started = System.currentTimeMillis();
-        log.info("[DevRentBulkSeed] Seeding Lakeview Towers ({} units)…", UNIT_COUNT);
+        log.info(
+                "[DevRentBulkSeed] Seeding Qtyiema Properties — {} buildings, {} units…",
+                BUILDINGS.length, totalUnits);
 
         RentAccount company = ensureCompanyAccount();
-        RentProperty property = createProperty(company);
-        grantAccess(company, property, PropertyAccessRole.OWNER_MANAGER);
-
-        accountRepository.findByEmail("rentmanager@scanny.local").ifPresent(mgr ->
-                grantAccess(mgr, property, PropertyAccessRole.MANAGER));
 
         YearMonth current = YearMonth.now();
         String period = current.toString();
@@ -118,174 +128,207 @@ public class DevRentBulkSeedRunner implements ApplicationRunner {
         int due = 0;
         int overdue = 0;
         int partial = 0;
+        int globalUnitSeq = 0;
 
         List<RentUnit> unitBatch = new ArrayList<>(50);
         List<RentTenant> tenantBatch = new ArrayList<>(50);
         List<RentCharge> chargeBatch = new ArrayList<>(50);
         List<RentPayment> paymentBatch = new ArrayList<>(50);
 
-        for (int i = 1; i <= UNIT_COUNT; i++) {
-            int floor = ((i - 1) / 20) + 1;
-            int unitOnFloor = ((i - 1) % 20) + 1;
-            String unitNumber = floor + String.format("%02d", unitOnFloor);
-            long monthly = 350_000L + (floor * 15_000L) + (unitOnFloor * 1_000L);
+        var sharedMgr = accountRepository.findByEmail("rentmanager@scanny.local");
 
-            RentUnit unit = new RentUnit();
-            unit.setId(String.format("RU-BULK-LV-%04d", i));
-            unit.setProperty(property);
-            unit.setUnitNumber(unitNumber);
-            unit.setFloor("Floor " + floor);
-            unit.setMonthlyAmount(monthly);
-            unit.setDepositAmount(monthly * 2);
-            unit.setQrToken("BULKQRLV" + String.format("%04d", i));
-            unit.setDueDayOfMonth(5);
-            unit.setGracePeriodDays(3);
-            unit.setBedrooms(unitOnFloor <= 10 ? 1 : 2);
-            unit.setBathrooms(1);
-            unit.setAmenities("WiFi, Water, Parking");
-            unit.setCreatedAt(Instant.now());
-            unit.setCreatedBy("bulk-seed");
-            unitBatch.add(unit);
+        for (BuildingSpec building : BUILDINGS) {
+            RentProperty property = createProperty(company, building);
+            grantAccess(company, property, PropertyAccessRole.OWNER_MANAGER);
+            sharedMgr.ifPresent(mgr -> grantAccess(mgr, property, PropertyAccessRole.MANAGER));
 
-            boolean isVacant = (i % 8 == 0);
-            if (isVacant) {
-                vacant++;
-            } else {
-                occupied++;
-                RentTenant tenant = new RentTenant();
-                tenant.setId(String.format("RT-BULK-LV-%04d", i));
-                tenant.setUnit(unit);
-                String name = FIRST[i % FIRST.length] + " " + LAST[i % LAST.length];
-                tenant.setName(name);
-                tenant.setPhone(String.format("07%08d", 10000000 + i));
-                tenant.setEmail(name.toLowerCase(Locale.ROOT).replace(' ', '.') + i + "@example.com");
-                tenant.setMoveInDate(today.minusMonths(3 + (i % 18)));
-                tenant.setLeaseEnd(today.plusMonths(6 + (i % 12)));
-                tenant.setActive(true);
-                tenant.setPayToken("BULKPAYLV" + String.format("%04d", i));
-                tenant.setCreatedAt(Instant.now());
-                tenant.setCreatedBy("bulk-seed");
-                tenantBatch.add(tenant);
+            int buildingUnits = building.floors() * building.unitsPerFloor();
+            for (int i = 1; i <= buildingUnits; i++) {
+                globalUnitSeq++;
+                int floor = ((i - 1) / building.unitsPerFloor()) + 1;
+                int unitOnFloor = ((i - 1) % building.unitsPerFloor()) + 1;
+                String unitNumber = floor + String.format("%02d", unitOnFloor);
+                long monthly = 320_000L
+                        + (floor * 12_000L)
+                        + (unitOnFloor * 800L)
+                        + (building.floors() * 2_000L);
 
-                // Mix of payment states for current period
-                int bucket = i % 5;
-                RentCharge charge = new RentCharge();
-                charge.setTenant(tenant);
-                charge.setUnit(unit);
-                charge.setAmount(monthly);
-                charge.setCurrency("UGX");
-                charge.setPeriodLabel(period);
-                charge.setChargeType("RENT");
-                charge.setCreatedAt(Instant.now());
-                charge.setCreatedBy("bulk-seed");
+                RentUnit unit = new RentUnit();
+                unit.setId(String.format("RU-BULK-QY-%04d", globalUnitSeq));
+                unit.setProperty(property);
+                unit.setUnitNumber(unitNumber);
+                unit.setFloor("Floor " + floor);
+                unit.setMonthlyAmount(monthly);
+                unit.setDepositAmount(monthly * 2);
+                unit.setQrToken("BULKQRYQ" + String.format("%04d", globalUnitSeq));
+                unit.setDueDayOfMonth(5);
+                unit.setGracePeriodDays(3);
+                unit.setBedrooms(unitOnFloor <= 10 ? 1 : 2);
+                unit.setBathrooms(1);
+                unit.setAmenities("WiFi, Water, Parking");
+                unit.setCreatedAt(Instant.now());
+                unit.setCreatedBy("bulk-seed");
+                unitBatch.add(unit);
 
-                switch (bucket) {
-                    case 0 -> { // paid
-                        charge.setDueDate(current.atDay(Math.min(5, current.lengthOfMonth())));
-                        charge.setStatus(RentChargeStatus.PAID);
-                        chargeBatch.add(charge);
-                        paymentBatch.add(fullPayment(charge, monthly, "BULKPAID-" + i));
-                        paid++;
-                    }
-                    case 1 -> { // due / unpaid (current, not yet overdue)
-                        charge.setDueDate(today.plusDays(3 + (i % 10)));
-                        charge.setStatus(RentChargeStatus.UNPAID);
-                        chargeBatch.add(charge);
-                        due++;
-                    }
-                    case 2 -> { // defaulter / overdue
-                        charge.setDueDate(today.minusDays(10 + (i % 20)));
-                        charge.setStatus(RentChargeStatus.OVERDUE);
-                        chargeBatch.add(charge);
-                        overdue++;
-                    }
-                    case 3 -> { // partial
-                        charge.setDueDate(current.atDay(Math.min(5, current.lengthOfMonth())));
-                        charge.setStatus(RentChargeStatus.PARTIAL);
-                        chargeBatch.add(charge);
-                        long half = Math.max(50_000L, monthly / 2);
-                        paymentBatch.add(fullPayment(charge, half, "BULKPART-" + i));
-                        partial++;
-                    }
-                    default -> { // chronic overdue + prior month
-                        charge.setDueDate(today.minusDays(25));
-                        charge.setStatus(RentChargeStatus.OVERDUE);
-                        chargeBatch.add(charge);
-                        overdue++;
+                boolean isVacant = (globalUnitSeq % 8 == 0);
+                if (isVacant) {
+                    vacant++;
+                } else {
+                    occupied++;
+                    RentTenant tenant = new RentTenant();
+                    tenant.setId(String.format("RT-BULK-QY-%04d", globalUnitSeq));
+                    tenant.setUnit(unit);
+                    String name = FIRST[globalUnitSeq % FIRST.length] + " " + LAST[globalUnitSeq % LAST.length];
+                    tenant.setName(name);
+                    tenant.setPhone(String.format("07%08d", 20000000 + globalUnitSeq));
+                    tenant.setEmail(name.toLowerCase(Locale.ROOT).replace(' ', '.')
+                            + globalUnitSeq + "@example.com");
+                    tenant.setMoveInDate(today.minusMonths(3 + (globalUnitSeq % 18)));
+                    tenant.setLeaseEnd(today.plusMonths(6 + (globalUnitSeq % 12)));
+                    tenant.setActive(true);
+                    tenant.setPayToken("BULKPAYQY" + String.format("%04d", globalUnitSeq));
+                    tenant.setCreatedAt(Instant.now());
+                    tenant.setCreatedBy("bulk-seed");
+                    tenantBatch.add(tenant);
 
-                        YearMonth prior = current.minusMonths(1);
-                        RentCharge priorCharge = new RentCharge();
-                        priorCharge.setTenant(tenant);
-                        priorCharge.setUnit(unit);
-                        priorCharge.setAmount(monthly);
-                        priorCharge.setCurrency("UGX");
-                        priorCharge.setPeriodLabel(prior.toString());
-                        priorCharge.setDueDate(prior.atDay(Math.min(5, prior.lengthOfMonth())));
-                        priorCharge.setStatus(RentChargeStatus.OVERDUE);
-                        priorCharge.setChargeType("RENT");
-                        priorCharge.setCreatedAt(Instant.now());
-                        priorCharge.setCreatedBy("bulk-seed");
-                        chargeBatch.add(priorCharge);
+                    int bucket = globalUnitSeq % 5;
+                    RentCharge charge = new RentCharge();
+                    charge.setTenant(tenant);
+                    charge.setUnit(unit);
+                    charge.setAmount(monthly);
+                    charge.setCurrency("UGX");
+                    charge.setPeriodLabel(period);
+                    charge.setChargeType("RENT");
+                    charge.setCreatedAt(Instant.now());
+                    charge.setCreatedBy("bulk-seed");
+
+                    switch (bucket) {
+                        case 0 -> {
+                            charge.setDueDate(current.atDay(Math.min(5, current.lengthOfMonth())));
+                            charge.setStatus(RentChargeStatus.PAID);
+                            chargeBatch.add(charge);
+                            paymentBatch.add(fullPayment(charge, monthly, "QYPAID-" + globalUnitSeq));
+                            paid++;
+                        }
+                        case 1 -> {
+                            charge.setDueDate(today.plusDays(3 + (globalUnitSeq % 10)));
+                            charge.setStatus(RentChargeStatus.UNPAID);
+                            chargeBatch.add(charge);
+                            due++;
+                        }
+                        case 2 -> {
+                            charge.setDueDate(today.minusDays(10 + (globalUnitSeq % 20)));
+                            charge.setStatus(RentChargeStatus.OVERDUE);
+                            chargeBatch.add(charge);
+                            overdue++;
+                        }
+                        case 3 -> {
+                            charge.setDueDate(current.atDay(Math.min(5, current.lengthOfMonth())));
+                            charge.setStatus(RentChargeStatus.PARTIAL);
+                            chargeBatch.add(charge);
+                            long half = Math.max(50_000L, monthly / 2);
+                            paymentBatch.add(fullPayment(charge, half, "QYPART-" + globalUnitSeq));
+                            partial++;
+                        }
+                        default -> {
+                            charge.setDueDate(today.minusDays(25));
+                            charge.setStatus(RentChargeStatus.OVERDUE);
+                            chargeBatch.add(charge);
+                            overdue++;
+
+                            YearMonth prior = current.minusMonths(1);
+                            RentCharge priorCharge = new RentCharge();
+                            priorCharge.setTenant(tenant);
+                            priorCharge.setUnit(unit);
+                            priorCharge.setAmount(monthly);
+                            priorCharge.setCurrency("UGX");
+                            priorCharge.setPeriodLabel(prior.toString());
+                            priorCharge.setDueDate(prior.atDay(Math.min(5, prior.lengthOfMonth())));
+                            priorCharge.setStatus(RentChargeStatus.OVERDUE);
+                            priorCharge.setChargeType("RENT");
+                            priorCharge.setCreatedAt(Instant.now());
+                            priorCharge.setCreatedBy("bulk-seed");
+                            chargeBatch.add(priorCharge);
+                        }
                     }
                 }
-            }
 
-            if (unitBatch.size() >= 50 || i == UNIT_COUNT) {
-                unitRepository.saveAll(unitBatch);
-                tenantRepository.saveAll(tenantBatch);
-                chargeRepository.saveAll(chargeBatch);
-                paymentRepository.saveAll(paymentBatch);
-                unitBatch.clear();
-                tenantBatch.clear();
-                chargeBatch.clear();
-                paymentBatch.clear();
+                if (unitBatch.size() >= 50) {
+                    flushBatches(unitBatch, tenantBatch, chargeBatch, paymentBatch);
+                }
             }
         }
 
+        flushBatches(unitBatch, tenantBatch, chargeBatch, paymentBatch);
+
         long ms = System.currentTimeMillis() - started;
         log.info(
-                "[DevRentBulkSeed] Done in {}ms — units={} occupied={} vacant={} paid={} due={} overdue={} partial={}. Login: {} / Lakeview@2026!",
-                ms, UNIT_COUNT, occupied, vacant, paid, due, overdue, partial, ACCOUNT_EMAIL);
+                "[DevRentBulkSeed] Done in {}ms — buildings={} units={} occupied={} vacant={} paid={} due={} overdue={} partial={}. Login: {} / {}",
+                ms, BUILDINGS.length, totalUnits, occupied, vacant, paid, due, overdue, partial,
+                ACCOUNT_EMAIL, ACCOUNT_PASSWORD_HINT);
+    }
+
+    private void flushBatches(
+            List<RentUnit> units,
+            List<RentTenant> tenants,
+            List<RentCharge> charges,
+            List<RentPayment> payments) {
+        if (!units.isEmpty()) {
+            unitRepository.saveAll(units);
+            units.clear();
+        }
+        if (!tenants.isEmpty()) {
+            tenantRepository.saveAll(tenants);
+            tenants.clear();
+        }
+        if (!charges.isEmpty()) {
+            chargeRepository.saveAll(charges);
+            charges.clear();
+        }
+        if (!payments.isEmpty()) {
+            paymentRepository.saveAll(payments);
+            payments.clear();
+        }
     }
 
     private RentAccount ensureCompanyAccount() {
         return accountRepository.findByEmail(ACCOUNT_EMAIL).orElseGet(() -> {
             RentAccount a = new RentAccount();
             a.setId(ACCOUNT_ID);
-            a.setName("Lakeview Property Company");
+            a.setName("Qtyiema Properties");
             a.setEmail(ACCOUNT_EMAIL);
-            a.setPhone("0772000500");
-            a.setContactName("Amina Lakeview");
-            a.setBusinessRegistrationNumber("BRN-LAKEVIEW-500");
-            a.setNationalIdNumber("CM90012LAKEVIEW");
-            a.setBusinessAddress("Plot 500, Yusuf Lule Road");
+            a.setPhone("0772111800");
+            a.setContactName("Qtyiema Ops");
+            a.setBusinessRegistrationNumber("BRN-QTYIEMA-800");
+            a.setNationalIdNumber("CM90012QTYIEMA");
+            a.setBusinessAddress("Plot 12, Kololo Road");
             a.setCity("Kampala");
             a.setPayoutType("MOBILE_MONEY");
             a.setMomoProvider("MTN");
-            a.setMomoNumber("0772000500");
-            a.setMomoAccountName("Lakeview Property Company");
+            a.setMomoNumber("0772111800");
+            a.setMomoAccountName("Qtyiema Properties");
             a.setCommissionPercent(15);
-            a.setAccessKey("RAK-BULKLAKEVIEW01");
+            a.setAccessKey("RAK-BULKQTYIEMA01");
             a.setCreatedAt(Instant.now());
             a.setCreatedBy("bulk-seed");
             return accountRepository.save(a);
         });
     }
 
-    private RentProperty createProperty(RentAccount company) {
+    private RentProperty createProperty(RentAccount company, BuildingSpec building) {
         RentProperty p = new RentProperty();
-        p.setId(PROPERTY_ID);
-        p.setName("Lakeview Towers");
-        p.setAddress("Plot 500, Yusuf Lule Road");
-        p.setCity("Kampala");
-        p.setOwnerName("Lakeview Property Company");
-        p.setOwnerMomo("0772000500");
+        p.setId(building.id());
+        p.setName(building.name());
+        p.setAddress(building.address());
+        p.setCity(building.city());
+        p.setOwnerName(company.getName());
+        p.setOwnerMomo(company.getMomoNumber());
         p.setOwnerAccount(company);
         p.setCurrency("UGX");
         p.setTimezone("Africa/Kampala");
         p.setPartialPaymentAllowed(true);
         p.setMinPaymentAmount(50_000);
-        p.setQrToken("BULKQRPROP-LAKEVIEW-TOWERS");
+        p.setQrToken("BULKQRPROP-" + building.id());
         p.setGracePeriodDays(3);
         p.setOverdueAfterDays(7);
         p.setCreatedAt(Instant.now());
@@ -320,4 +363,13 @@ public class DevRentBulkSeedRunner implements ApplicationRunner {
         p.setCreatedBy("bulk-seed");
         return p;
     }
+
+    private record BuildingSpec(
+            String id,
+            String name,
+            String address,
+            String city,
+            int floors,
+            int unitsPerFloor
+    ) {}
 }

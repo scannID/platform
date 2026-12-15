@@ -122,7 +122,7 @@ export function InventoryActionPage({
   )
 
   const pagination = usePagination(recent, {
-    initialPageSize: 20,
+    initialPageSize: 10,
     resetKey: `${businessId}|${mode}|${recent.length}`,
   })
   const { pageItems } = pagination

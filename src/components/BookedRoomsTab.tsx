@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { toast } from 'sonner'
-import { BedDouble, CalendarCheck, LogIn, LogOut, Wrench, ArrowRight } from 'lucide-react'
+import { BedDouble, LogIn, LogOut, Wrench, ArrowRight } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
@@ -14,6 +14,8 @@ import {
 } from '@/components/ui/dialog'
 import { operationsApi, type BookedRoom } from '../api/operations'
 import type { RoomStatus } from '../api/types'
+import { PaginationBar } from './PaginationBar'
+import { usePagination } from '../hooks/usePagination'
 
 const STATUS_META: Record<
   RoomStatus,
@@ -129,11 +131,22 @@ function ExtendDialog({ room, onConfirm, onClose }: ExtendDialogProps) {
   )
 }
 
-export function BookedRoomsTab({ businessId }: { businessId: string }) {
+export function BookedRoomsTab({
+  businessId,
+  refreshKey = 0,
+  onRoomsChanged,
+}: {
+  businessId: string
+  /** Bump when a booking arrives so the list updates without a manual refresh. */
+  refreshKey?: number
+  /** Called when check-in/out/maintenance frees or holds a room (catalog should refresh). */
+  onRoomsChanged?: () => void
+}) {
   const [rooms, setRooms] = useState<BookedRoom[]>([])
   const [loading, setLoading] = useState(true)
   const [extendRoom, setExtendRoom] = useState<BookedRoom | null>(null)
   const [actionLoading, setActionLoading] = useState<string | null>(null)
+  const roomsPagination = usePagination(rooms, { initialPageSize: 10 })
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -147,13 +160,14 @@ export function BookedRoomsTab({ businessId }: { businessId: string }) {
     }
   }, [businessId])
 
-  useEffect(() => { void load() }, [load])
+  useEffect(() => { void load() }, [load, refreshKey])
 
   async function handleCheckIn(room: BookedRoom) {
     setActionLoading(room.itemId + ':checkin')
     try {
       const updated = await operationsApi.roomCheckIn(businessId, room.itemId)
       setRooms((prev) => prev.map((r) => r.itemId === updated.itemId ? updated : r))
+      onRoomsChanged?.()
       toast.success(`${room.name} — guest checked in`)
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to check in')
@@ -173,6 +187,7 @@ export function BookedRoomsTab({ businessId }: { businessId: string }) {
         setRooms((prev) => prev.map((r) => r.itemId === updated.itemId ? updated : r))
         toast.success(`${room.name} — checked out`)
       }
+      onRoomsChanged?.()
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to check out')
     } finally {
@@ -191,6 +206,7 @@ export function BookedRoomsTab({ businessId }: { businessId: string }) {
         setRooms((prev) => prev.map((r) => r.itemId === updated.itemId ? updated : r))
         toast.success(`${room.name} — marked for maintenance`)
       }
+      onRoomsChanged?.()
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to update maintenance status')
     } finally {
@@ -243,8 +259,8 @@ export function BookedRoomsTab({ businessId }: { businessId: string }) {
           Refresh
         </Button>
       </div>
-      <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-        {rooms.map((room) => {
+      <div className="overflow-hidden rounded-md border border-border divide-y divide-border">
+        {roomsPagination.pageItems.map((room) => {
           const booking = room.currentBooking
           const status = effectiveStatus(room)
           const busyCheckIn   = actionLoading === room.itemId + ':checkin'
@@ -257,50 +273,47 @@ export function BookedRoomsTab({ businessId }: { businessId: string }) {
           return (
             <article
               key={room.itemId}
-              className="rounded-lg border border-border bg-card px-3 py-2.5 flex flex-col gap-2"
+              className="flex flex-wrap items-center gap-x-3 gap-y-1.5 bg-card px-2.5 py-1.5 sm:flex-nowrap"
             >
-              <div className="flex items-center justify-between gap-2 min-w-0">
-                <div className="min-w-0">
-                  <h3 className="text-xs font-semibold text-foreground truncate">{room.name}</h3>
-                  <p className="text-[10px] text-muted-foreground truncate">{room.category}</p>
+              <div className="min-w-0 flex-1 basis-[9rem]">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <h3 className="text-[12px] font-semibold text-foreground truncate">{room.name}</h3>
+                  <RoomStatusBadge status={status} />
                 </div>
-                <RoomStatusBadge status={status} />
+                {booking ? (
+                  <p className="text-[10px] text-muted-foreground truncate">
+                    <span className="text-foreground/80">{booking.guestName}</span>
+                    {booking.guestPhone ? <span> · {booking.guestPhone}</span> : null}
+                  </p>
+                ) : (
+                  <p className="text-[10px] text-muted-foreground italic">No active booking</p>
+                )}
               </div>
 
               {booking ? (
-                <div className="space-y-0.5">
-                  <div className="flex items-baseline gap-1.5 min-w-0">
-                    <span className="text-xs font-medium text-foreground truncate">{booking.guestName}</span>
-                    {booking.guestPhone ? (
-                      <span className="text-[10px] text-muted-foreground shrink-0">{booking.guestPhone}</span>
-                    ) : null}
-                  </div>
-                  <div className="flex items-center gap-1 text-[10px] text-muted-foreground">
-                    <CalendarCheck className="size-3 shrink-0" />
-                    <span>{formatDate(booking.checkIn)}</span>
-                    <ArrowRight className="size-2.5" />
-                    <span>{formatDate(booking.checkOut)}</span>
-                    <span className="ml-0.5 font-medium text-foreground">
-                      · {booking.nights}n
-                    </span>
-                    <span className="ml-auto font-mono">{currency(booking.lineTotal)}</span>
-                  </div>
+                <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground shrink-0">
+                  <span>{formatDate(booking.checkIn)}</span>
+                  <ArrowRight className="size-2.5 opacity-60" />
+                  <span>{formatDate(booking.checkOut)}</span>
+                  <span className="font-medium text-foreground">{booking.nights}n</span>
+                  <span className="font-mono text-foreground ml-1">{currency(booking.lineTotal)}</span>
                 </div>
               ) : (
-                <p className="text-[10px] text-muted-foreground italic">No active booking.</p>
+                <span className="text-[10px] text-muted-foreground shrink-0">{room.category}</span>
               )}
 
-              <div className="flex flex-wrap gap-1">
+              <div className="flex items-center gap-0.5 ml-auto shrink-0">
                 {canCheckIn ? (
                   <Button
                     size="sm"
                     variant="default"
-                    className="h-6 px-2 text-[10px] gap-0.5"
+                    className="h-6 px-1.5 text-[10px] gap-0.5"
                     disabled={busyCheckIn}
+                    title="Check in"
                     onClick={() => void handleCheckIn(room)}
                   >
                     <LogIn className="size-3" />
-                    {busyCheckIn ? '…' : 'Check in'}
+                    <span className="hidden sm:inline">{busyCheckIn ? '…' : 'In'}</span>
                   </Button>
                 ) : null}
 
@@ -309,22 +322,24 @@ export function BookedRoomsTab({ businessId }: { businessId: string }) {
                     <Button
                       size="sm"
                       variant="outline"
-                      className="h-6 px-2 text-[10px] gap-0.5"
+                      className="h-6 px-1.5 text-[10px] gap-0.5"
                       disabled={busyCheckOut}
+                      title="Check out"
                       onClick={() => void handleCheckOut(room)}
                     >
                       <LogOut className="size-3" />
-                      {busyCheckOut ? '…' : 'Check out'}
+                      <span className="hidden sm:inline">{busyCheckOut ? '…' : 'Out'}</span>
                     </Button>
                     {booking ? (
                       <Button
                         size="sm"
                         variant="outline"
-                        className="h-6 px-2 text-[10px] gap-0.5"
+                        className="h-6 px-1.5 text-[10px] gap-0.5"
+                        title="Extend stay"
                         onClick={() => setExtendRoom(room)}
                       >
                         <ArrowRight className="size-3" />
-                        Extend
+                        <span className="hidden sm:inline">Ext</span>
                       </Button>
                     ) : null}
                   </>
@@ -334,14 +349,12 @@ export function BookedRoomsTab({ businessId }: { businessId: string }) {
                   <Button
                     size="sm"
                     variant="ghost"
-                    className="h-6 px-2 text-[10px] gap-0.5 text-muted-foreground"
+                    className="h-6 px-1.5 text-[10px] gap-0.5 text-muted-foreground"
                     disabled={busyMaint}
+                    title={status === 'UNDER_MAINTENANCE' ? 'Mark vacant' : 'Maintenance'}
                     onClick={() => void handleMaintenance(room)}
                   >
                     <Wrench className="size-3" />
-                    {status === 'UNDER_MAINTENANCE'
-                      ? (busyMaint ? '…' : 'Mark vacant')
-                      : (busyMaint ? '…' : 'Maintenance')}
                   </Button>
                 ) : null}
               </div>
@@ -349,6 +362,7 @@ export function BookedRoomsTab({ businessId }: { businessId: string }) {
           )
         })}
       </div>
+      <PaginationBar pagination={roomsPagination} hideWhenEmpty={false} />
 
       {extendRoom ? (
         <ExtendDialog

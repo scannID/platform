@@ -1,5 +1,7 @@
 ﻿import { ArrowLeft, Receipt, RotateCcw, Trash2, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
+import { PaginationBar } from '../components/PaginationBar'
+import { usePagination } from '../hooks/usePagination'
 import { KoddlyMark } from './KoddlyMark'
 import {
   formatReceiptDate,
@@ -237,6 +239,7 @@ export function ReceiptsPanel({
     () => receipts.find((receipt) => receipt.id === selectedId) ?? null,
     [receipts, selectedId],
   )
+  const receiptsPg = usePagination(receipts, { initialPageSize: 10, resetKey: receipts.length })
 
   function openReceipt(receiptId: string) {
     setSelectedId(receiptId)
@@ -288,7 +291,7 @@ export function ReceiptsPanel({
           </div>
         ) : (
           <div className="cm-receipts-list">
-            {receipts.map((receipt) => (
+            {receiptsPg.pageItems.map((receipt) => (
               <ReceiptCard
                 key={receipt.id}
                 receipt={receipt}
@@ -308,6 +311,7 @@ export function ReceiptsPanel({
                 }
               />
             ))}
+            <PaginationBar pagination={receiptsPg} hideWhenEmpty={false} />
           </div>
         )}
       </div>

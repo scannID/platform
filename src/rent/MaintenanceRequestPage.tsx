@@ -1,5 +1,7 @@
 import { type FormEvent, useEffect, useState } from 'react'
 import { Wrench, ArrowLeft, CheckCircle2, AlertCircle, LinkIcon, Clock } from 'lucide-react'
+import { PaginationBar } from '../components/PaginationBar'
+import { usePagination } from '../hooks/usePagination'
 import { rentPublicApi } from './api'
 import type { TenantPayContext, MaintenanceRequest } from './types'
 import './RentPayPage.css'
@@ -129,6 +131,7 @@ export default function MaintenanceRequestPage({ token }: { token: string }) {
   const [maintSuccess, setMaintSuccess] = useState(false)
   const [maintError, setMaintError] = useState<string | null>(null)
   const [showHistory, setShowHistory] = useState(false)
+  const maintPg = usePagination(maintRequests, { initialPageSize: 10 })
 
   // Load context + maintenance requests
   useEffect(() => {
@@ -447,11 +450,14 @@ export default function MaintenanceRequestPage({ token }: { token: string }) {
                 <p>No maintenance requests yet.</p>
               </div>
             ) : (
-              <div className="rp-card">
-                {maintRequests.map((r) => (
-                  <RequestRow key={r.id} request={r} full />
-                ))}
-              </div>
+              <>
+                <div className="rp-card">
+                  {maintPg.pageItems.map((r) => (
+                    <RequestRow key={r.id} request={r} full />
+                  ))}
+                </div>
+                <PaginationBar pagination={maintPg} hideWhenEmpty={false} />
+              </>
             )}
           </>
         )}

@@ -23,6 +23,7 @@ export function NotificationsPanel({
     [orders],
   )
   const ordersPagination = usePagination(sortedOrders, { initialPageSize: 10 })
+  const broadcastsPagination = usePagination(broadcasts, { initialPageSize: 10 })
   const unpaid = orders.filter(o => o.paymentStatus === 'Unpaid' && o.status !== 'Cancelled').length
   const pending = orders.filter(o => o.status === 'Pending').length
 
@@ -50,7 +51,7 @@ export function NotificationsPanel({
       {broadcasts.length > 0 && (
         <div style={{ borderBottom: '1px solid var(--border)' }}>
           <p style={{ margin: 0, padding: '10px 20px 6px', fontSize: 10, fontWeight: 600, letterSpacing: '0.1em', textTransform: 'uppercase', color: 'var(--muted-foreground)' }}>From Koddly</p>
-          {broadcasts.map((b) => (
+          {broadcastsPagination.pageItems.map((b) => (
             <div
               key={b.id}
               role="button"
@@ -93,6 +94,7 @@ export function NotificationsPanel({
               </div>
             </div>
           ))}
+          <PaginationBar pagination={broadcastsPagination} hideWhenEmpty={false} />
         </div>
       )}
 

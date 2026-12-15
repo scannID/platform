@@ -5,6 +5,8 @@ import { buildEventManagerGateUrl } from '../../lib/scanBase'
 import { loadAllCreatedEvents, removeCreatedEvent, type LocalCreatedEvent } from '../createdEventsLocal'
 import { MONO, CREATE } from './tokens'
 import { makeEventQrDataUrl } from './format'
+import { PaginationBar } from '../../components/PaginationBar'
+import { usePagination } from '../../hooks/usePagination'
 
 /* ─── Created events QR section ─────────────────────────────────────── */
 export function CreatedEventsQrSection({
@@ -16,6 +18,7 @@ export function CreatedEventsQrSection({
 }) {
   const [events, setEvents] = useState<LocalCreatedEvent[]>(() => loadAllCreatedEvents())
   const [managerQrMap, setManagerQrMap] = useState<Record<string, string>>({})
+  const eventsPagination = usePagination(events, { initialPageSize: 10 })
 
   useEffect(() => {
     const refresh = () => setEvents(loadAllCreatedEvents())
@@ -79,7 +82,7 @@ export function CreatedEventsQrSection({
         </p>
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(184px, 1fr))', gap: 12 }}>
-        {events.map((event) => {
+        {eventsPagination.pageItems.map((event) => {
           const managerQr = managerQrMap[event.eventId]
           return (
             <div
@@ -245,6 +248,7 @@ export function CreatedEventsQrSection({
           )
         })}
       </div>
+      <PaginationBar pagination={eventsPagination} hideWhenEmpty={false} />
     </section>
   )
 }

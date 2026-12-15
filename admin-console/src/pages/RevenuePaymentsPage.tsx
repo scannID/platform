@@ -28,7 +28,7 @@ function pct(value: number) {
 export default function RevenuePaymentsPage() {
   const { overview, transactions, loading, error } = useRevenue()
   const monthly = overview?.monthly ?? []
-  const txPagination = usePagination(transactions, { initialPageSize: 20 })
+  const txPagination = usePagination(transactions, { initialPageSize: 10 })
   const current = overview?.currentMonth
 
   return (

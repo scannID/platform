@@ -1,4 +1,6 @@
 import { CalendarRange, Megaphone, X } from 'lucide-react'
+import { PaginationBar } from '../components/PaginationBar'
+import { usePagination } from '../hooks/usePagination'
 import type { BusinessAnnouncement } from '../api/types'
 
 // ── helpers ───────────────────────────────────────────────────────────────────
@@ -24,6 +26,11 @@ export function AnnouncementsCustomerPanel({
   announcements: BusinessAnnouncement[]
   onClose: () => void
 }) {
+  const announcementsPg = usePagination(announcements, {
+    initialPageSize: 10,
+    resetKey: announcements.length,
+  })
+
   return (
     <div className="cm-track-overlay cm-ann-overlay" role="dialog" aria-modal="true" aria-label="Announcements">
       <div className="cm-track-backdrop" aria-hidden="true" />
@@ -52,7 +59,7 @@ export function AnnouncementsCustomerPanel({
           </div>
         ) : (
           <div className="cm-ann-list">
-            {announcements.map((a) => {
+            {announcementsPg.pageItems.map((a) => {
               const dateRange = formatDateRange(a.startsAt, a.endsAt)
               return (
                 <div key={a.id} className="cm-ann-card">
@@ -80,6 +87,7 @@ export function AnnouncementsCustomerPanel({
                 </div>
               )
             })}
+            <PaginationBar pagination={announcementsPg} hideWhenEmpty={false} />
           </div>
         )}
       </div>

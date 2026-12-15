@@ -1,6 +1,8 @@
 import { Banknote, RefreshCw, TrendingUp } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { InlineSpinner } from '../components/LoadingSpinner'
+import { PaginationBar } from '../components/PaginationBar'
+import { usePagination } from '../hooks/usePagination'
 import { useCashCollections } from '../hooks/usePlatform'
 
 function currency(amount: number) {
@@ -16,6 +18,7 @@ export default function CashCollectionsPage() {
   const rows = data?.rows ?? []
   const grandTotal = data?.grandTotalCash ?? 0
   const grandCut = data?.grandKoddlyCut ?? 0
+  const rowsPagination = usePagination(rows, { initialPageSize: 10 })
 
   return (
     <>
@@ -105,7 +108,7 @@ export default function CashCollectionsPage() {
                   </td>
                 </tr>
               ) : (
-                rows.map((row) => {
+                rowsPagination.pageItems.map((row) => {
                   const pct = grandTotal > 0
                     ? ((row.totalCash / grandTotal) * 100).toFixed(1)
                     : '0.0'
@@ -211,6 +214,7 @@ export default function CashCollectionsPage() {
             )}
           </table>
         </div>
+        <PaginationBar pagination={rowsPagination} hideWhenEmpty={false} />
       </div>
     </>
   )

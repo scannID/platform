@@ -2,6 +2,8 @@
 import { useEffect, useState } from 'react'
 import { Ticket, TrendingUp } from 'lucide-react'
 import { InlineSpinner } from '../components/LoadingSpinner'
+import { PaginationBar } from '../components/PaginationBar'
+import { usePagination } from '../hooks/usePagination'
 import { ticketsApi } from '../api/services'
 import type { CreatedEventSummary } from '../api/types'
 
@@ -17,6 +19,7 @@ export default function TicketingFinancialPage() {
   const [events, setEvents] = useState<CreatedEventSummary[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const eventsPagination = usePagination(events, { initialPageSize: 10 })
 
   useEffect(() => {
     ticketsApi.listCreatedEvents()
@@ -88,7 +91,7 @@ export default function TicketingFinancialPage() {
             </p>
           ) : (
             <div style={{ display: 'grid', gap: 12 }}>
-              {events.map((event) => (
+              {eventsPagination.pageItems.map((event) => (
                 <div key={event.eventId} style={{
                   padding: 14,
                   background: 'var(--muted)',
@@ -112,6 +115,7 @@ export default function TicketingFinancialPage() {
             </div>
           )}
         </div>
+        <PaginationBar pagination={eventsPagination} hideWhenEmpty={false} />
       </div>
     </div>
   )

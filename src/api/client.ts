@@ -10,14 +10,25 @@ type FetchApiOptions = RequestInit & {
   skipAuth?: boolean
 }
 
-/** Use same host as the page (works on phone via LAN IP, not only localhost). */
+/**
+ * Same-origin `/api` so phones on LAN only need the SPA port (Vite proxies to
+ * :4000). Hitting `:4000` directly often fails from phones (firewall / Wi‑Fi
+ * client isolation) while the QR page on `:5173` still loads — empty content.
+ */
 function resolveApiBaseUrl(): string {
   if (typeof window !== 'undefined') {
-    const { protocol, hostname } = window.location
-    // An HTTPS page cannot reach the plain-HTTP backend (mixed content), so stay
-    // same-origin and let the dev server proxy / reverse proxy forward it.
-    if (protocol === 'https:') return '/api'
-    return `${protocol}//${hostname}:4000/api`
+    const { protocol, port } = window.location
+    if (
+      protocol === 'https:'
+      || port === '5173'
+      || port === '5174'
+      || import.meta.env.DEV
+    ) {
+      return '/api'
+    }
+    const configured = String(import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')
+    if (configured) return configured
+    return `${protocol}//${window.location.hostname}:4000/api`
   }
   return import.meta.env.VITE_API_BASE_URL || 'http://localhost:4000/api'
 }

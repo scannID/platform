@@ -55,10 +55,11 @@ export default function AddCategoryPopover({
       {anchor ? <PopoverAnchor asChild>{anchor}</PopoverAnchor> : null}
       {trigger ? <PopoverTrigger asChild>{trigger}</PopoverTrigger> : null}
       <PopoverContent
-        side="left"
+        side="bottom"
         align="start"
         sideOffset={8}
-        className="z-[70] w-64 p-4 shadow-lg"
+        collisionPadding={16}
+        className="z-[80] w-64 p-4 shadow-lg"
       >
         <form className="grid gap-3" onSubmit={(e) => void submit(e)} noValidate>
           <div>

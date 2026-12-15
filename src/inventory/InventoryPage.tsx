@@ -8,7 +8,9 @@ import { Label } from '@/components/ui/label'
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
@@ -27,11 +29,15 @@ import {
   type Ingredient,
   type StockMovement,
 } from '../api/inventory'
-import { inventoryReportsApi } from '../api/inventory'
 import { operationsApi, type Branch } from '../api/operations'
 import type { CatalogItem } from '../api/types'
-
-const UNITS = ['kg', 'g', 'L', 'ml', 'pcs', 'portion'] as const
+import {
+  UNIT_GROUPS,
+  UNIT_OPTIONS,
+  allRecipeUnits,
+  builtInFactor,
+  needsCustomConversion,
+} from './units'
 
 function ugx(amount: number) {
   return `UGX ${Math.round(amount).toLocaleString()}`
@@ -43,13 +49,10 @@ function fmtQty(qty: number, unit: string) {
   return `${text} ${unit}`
 }
 
-type Tab = 'stock' | 'recipes' | 'movements'
-
 export function InventoryPage({
   businessId,
   catalogItems,
-  tab: tabProp,
-  onTabChange,
+  tab: tabProp = 'stock',
   search: searchProp,
   movementSearch: movementSearchProp,
   showAdd: showAddProp,
@@ -58,7 +61,6 @@ export function InventoryPage({
   businessId: string
   catalogItems: CatalogItem[]
   tab?: 'stock' | 'recipes' | 'movements'
-  onTabChange?: (tab: 'stock' | 'recipes' | 'movements') => void
   search?: string
   onSearchChange?: (v: string) => void
   movementSearch?: string
@@ -66,7 +68,6 @@ export function InventoryPage({
   showAdd?: boolean
   onShowAddChange?: (v: boolean) => void
 }) {
-  const [tabLocal, setTabLocal] = useState<Tab>('stock')
   const [searchLocal] = useState('')
   const [movementSearchLocal] = useState('')
   const [showAddLocal, setShowAddLocal] = useState(false)
@@ -78,12 +79,7 @@ export function InventoryPage({
   const [summary, setSummary] = useState<{ ingredientCount: number; lowStockCount: number; stockValueTotal: number } | null>(null)
   const [loading, setLoading] = useState(true)
 
-  // Use controlled value when provided, otherwise fall back to local state
-  const tab = tabProp ?? tabLocal
-  const setTab = (v: Tab) => {
-    if (onTabChange) onTabChange(v)
-    else setTabLocal(v)
-  }
+  const tab = tabProp
   const search = searchProp ?? searchLocal
   const movementSearch = movementSearchProp ?? movementSearchLocal
   const showAdd = showAddProp ?? showAddLocal
@@ -133,62 +129,56 @@ export function InventoryPage({
     )
   }, [ingredients, search])
 
+  const pageTitle =
+    tab === 'recipes' ? 'Recipes' : tab === 'movements' ? 'Movements' : 'Stock'
+  const pageSubtitle =
+    tab === 'recipes'
+      ? 'Link dishes to ingredients so sales deduct the right stock.'
+      : tab === 'movements'
+        ? 'Audit trail of receives, transfers, waste, and consumption.'
+        : 'Track ingredients and on-hand stock for this branch.'
+
   return (
     <section className="inventory-page">
       <header className="branches-header">
         <div className="branches-title">
           <Warehouse size={18} />
           <div>
-            <h2>Stock</h2>
-            <p>Track ingredients, recipes, and stock movements for this branch.</p>
+            <h2>{pageTitle}</h2>
+            <p>{pageSubtitle}</p>
           </div>
         </div>
-        {(summary?.lowStockCount ?? 0) > 0 ? (
-          <span className="busy-status-pill busy-status-pill--active">
-            {summary?.lowStockCount} low stock
-          </span>
-        ) : (
-          <span className="branches-count">{summary?.ingredientCount ?? 0} ingredients</span>
-        )}
+        {tab === 'stock' ? (
+          (summary?.lowStockCount ?? 0) > 0 ? (
+            <span className="busy-status-pill busy-status-pill--active">
+              {summary?.lowStockCount} low stock
+            </span>
+          ) : (
+            <span className="branches-count">{summary?.ingredientCount ?? 0} ingredients</span>
+          )
+        ) : null}
       </header>
 
-      <div className="inventory-metrics-row">
-        <div className="metric-grid overview-metric-grid" aria-label="Inventory summary">
-          <div>
-            <span>INGREDIENTS</span>
-            <strong>{summary?.ingredientCount ?? '—'}</strong>
-          </div>
-          <div>
-            <span>STOCK VALUE</span>
-            <strong>{summary ? ugx(summary.stockValueTotal) : '—'}</strong>
-          </div>
-          <div>
-            <span>LOW STOCK</span>
-            <strong className={(summary?.lowStockCount ?? 0) > 0 ? 'inv-tone-warn' : undefined}>
-              {summary?.lowStockCount ?? '—'}
-            </strong>
+      {tab === 'stock' ? (
+        <div className="inventory-metrics-row">
+          <div className="metric-grid overview-metric-grid" aria-label="Inventory summary">
+            <div>
+              <span>INGREDIENTS</span>
+              <strong>{summary?.ingredientCount ?? '—'}</strong>
+            </div>
+            <div>
+              <span>STOCK VALUE</span>
+              <strong>{summary ? ugx(summary.stockValueTotal) : '—'}</strong>
+            </div>
+            <div>
+              <span>LOW STOCK</span>
+              <strong className={(summary?.lowStockCount ?? 0) > 0 ? 'inv-tone-warn' : undefined}>
+                {summary?.lowStockCount ?? '—'}
+              </strong>
+            </div>
           </div>
         </div>
-      </div>
-
-      <div className="range-tabs" aria-label="Inventory sections">
-        {(
-          [
-            ['stock', 'Stock'],
-            ['recipes', 'Recipes'],
-            ['movements', 'Movements'],
-          ] as const
-        ).map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            className={tab === id ? 'active' : ''}
-            onClick={() => setTab(id)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      ) : null}
 
       {loading ? (
         <p className="report-empty">Loading inventory…</p>
@@ -229,23 +219,40 @@ function StockTab({
     id: string
     mode: 'receive'
   } | null>(null)
+  const [editingId, setEditingId] = useState<string | null>(null)
   const pagination = usePagination(ingredients, {
-    initialPageSize: 20,
+    initialPageSize: 10,
     resetKey: `${businessId}|${search}`,
   })
   const { pageItems } = pagination
+  const editingItem = editingId ? ingredients.find((i) => i.id === editingId) ?? null : null
 
   return (
     <div className="inventory-panel">
       <div className="overflow-hidden rounded-xl border border-border bg-card">
         {showAdd ? (
           <div className="border-b border-border px-4 py-4">
-            <AddIngredientForm
+            <IngredientForm
               businessId={businessId}
               onDone={() => {
                 onCloseAdd()
                 onChanged()
               }}
+              onCancel={onCloseAdd}
+            />
+          </div>
+        ) : null}
+
+        {editingItem ? (
+          <div className="border-b border-border px-4 py-4">
+            <IngredientForm
+              businessId={businessId}
+              ingredient={editingItem}
+              onDone={() => {
+                setEditingId(null)
+                onChanged()
+              }}
+              onCancel={() => setEditingId(null)}
             />
           </div>
         ) : null}
@@ -284,11 +291,11 @@ function StockTab({
                 </TableHeader>
                 <TableBody>
                   {pageItems.map((item) => (
-                    <TableRow key={item.id}>
+                    <TableRow key={item.id} className={editingId === item.id ? 'inv-row-info' : undefined}>
                       <TableCell>
                         <strong>{item.name}</strong>
                         <div className="text-xs text-muted-foreground">
-                          {item.category || 'Uncategorized'}
+                          {item.category || 'Uncategorized'} · {item.unit}
                           {item.lowStock ? (
                             <Badge variant="outline" className="ml-2">
                               Low
@@ -299,36 +306,54 @@ function StockTab({
                       <TableCell>{fmtQty(item.qtyOnHand, item.unit)}</TableCell>
                       <TableCell>{ugx(item.avgUnitCost)}</TableCell>
                       <TableCell>
-                        {Number(item.parLevel) > 0 ? (
+                        {Number(item.parLevel) > 0 || Number(item.reorderQty) > 0 ? (
                           <div className="text-xs">
-                            <span className="text-muted-foreground">Par: </span>{fmtQty(Number(item.parLevel), item.unit)}
-                            {Number(item.reorderQty) > 0 && (
-                              <span className="text-muted-foreground ml-1">· Reorder: {fmtQty(Number(item.reorderQty), item.unit)}</span>
+                            {Number(item.parLevel) > 0 ? (
+                              <>
+                                <span className="text-muted-foreground">Par: </span>
+                                {fmtQty(Number(item.parLevel), item.unit)}
+                              </>
+                            ) : (
+                              <span className="text-muted-foreground">Par: —</span>
                             )}
-                            {(item as any).needsReorder && (
+                            {Number(item.reorderQty) > 0 ? (
+                              <span className="text-muted-foreground ml-1">
+                                · Reorder: {fmtQty(Number(item.reorderQty), item.unit)}
+                              </span>
+                            ) : null}
+                            {item.needsReorder ? (
                               <Badge variant="outline" className="ml-1 inv-badge-warn">Reorder</Badge>
-                            )}
+                            ) : null}
                           </div>
                         ) : (
-                          <span className="text-xs text-muted-foreground">—</span>
+                          <span className="text-xs text-muted-foreground" title="Target stock level + how much to order when low">
+                            Not set
+                          </span>
                         )}
-                        <Button type="button" variant="ghost" size="sm" className="h-6 px-1 text-xs mt-0.5"
-                          onClick={() => {
-                            const par = prompt(`Par level for ${item.name} (${item.unit}):`, String(Number(item.parLevel) || ''))
-                            if (par === null) return
-                            const reorder = prompt(`Reorder quantity (${item.unit}):`, String(Number(item.reorderQty) || ''))
-                            if (reorder === null) return
-                            inventoryReportsApi.updateParLevel(businessId, item.id, {
-                              parLevel: Number(par) || 0,
-                              reorderQty: Number(reorder) || 0,
-                            }).then(() => onChanged()).catch(() => toast.error('Failed to update par level'))
-                          }}>
-                          {Number(item.parLevel) > 0 ? 'Edit' : 'Set par'}
-                        </Button>
                       </TableCell>
                       <TableCell>{ugx(item.stockValue)}</TableCell>
                       <TableCell className="text-right whitespace-nowrap">
-                        <Button type="button" variant="ghost" size="sm" onClick={() => setActionFor({ id: item.id, mode: 'receive' })}>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => {
+                            setActionFor(null)
+                            onCloseAdd()
+                            setEditingId(item.id)
+                          }}
+                        >
+                          Edit
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => {
+                            setEditingId(null)
+                            setActionFor({ id: item.id, mode: 'receive' })
+                          }}
+                        >
                           Receive
                         </Button>
                       </TableCell>
@@ -345,19 +370,28 @@ function StockTab({
   )
 }
 
-function AddIngredientForm({
+function IngredientForm({
   businessId,
+  ingredient,
   onDone,
+  onCancel,
 }: {
   businessId: string
+  ingredient?: Ingredient
   onDone: () => void
+  onCancel?: () => void
 }) {
-  const [name, setName] = useState('')
-  const [unit, setUnit] = useState<string>('kg')
-  const [category, setCategory] = useState('')
-  const [qty, setQty] = useState('0')
-  const [unitCost, setUnitCost] = useState('0')
-  const [threshold, setThreshold] = useState('0')
+  const isEdit = Boolean(ingredient)
+  const [name, setName] = useState(ingredient?.name ?? '')
+  const [unit, setUnit] = useState<string>(ingredient?.unit ?? 'kg')
+  const [category, setCategory] = useState(ingredient?.category ?? '')
+  const [qty, setQty] = useState(String(ingredient?.qtyOnHand ?? 0))
+  const [unitCost, setUnitCost] = useState(String(ingredient?.avgUnitCost ?? 0))
+  const [threshold, setThreshold] = useState(String(ingredient?.lowStockThreshold ?? 0))
+  const [parLevel, setParLevel] = useState(String(ingredient?.parLevel ?? 0))
+  const [reorderQty, setReorderQty] = useState(String(ingredient?.reorderQty ?? 0))
+  const [sku, setSku] = useState(ingredient?.sku ?? '')
+  const [active, setActive] = useState(ingredient?.active ?? true)
   const [saving, setSaving] = useState(false)
 
   async function submit(e: React.FormEvent) {
@@ -365,18 +399,36 @@ function AddIngredientForm({
     if (!name.trim()) return
     setSaving(true)
     try {
-      await inventoryApi.createIngredient(businessId, {
-        name: name.trim(),
-        unit,
-        category: category.trim() || undefined,
-        qtyOnHand: Number(qty) || 0,
-        avgUnitCost: Math.max(0, Math.round(Number(unitCost) || 0)),
-        lowStockThreshold: Number(threshold) || 0,
-      })
-      toast.success('Ingredient added')
+      if (isEdit && ingredient) {
+        await inventoryApi.updateIngredient(businessId, ingredient.id, {
+          name: name.trim(),
+          unit,
+          category: category.trim() || '',
+          avgUnitCost: Math.max(0, Math.round(Number(unitCost) || 0)),
+          lowStockThreshold: Number(threshold) || 0,
+          parLevel: Number(parLevel) || 0,
+          reorderQty: Number(reorderQty) || 0,
+          sku: sku.trim() || '',
+          active,
+        })
+        toast.success('Ingredient updated')
+      } else {
+        await inventoryApi.createIngredient(businessId, {
+          name: name.trim(),
+          unit,
+          category: category.trim() || undefined,
+          qtyOnHand: Number(qty) || 0,
+          avgUnitCost: Math.max(0, Math.round(Number(unitCost) || 0)),
+          lowStockThreshold: Number(threshold) || 0,
+          parLevel: Number(parLevel) || 0,
+          reorderQty: Number(reorderQty) || 0,
+          sku: sku.trim() || undefined,
+        })
+        toast.success('Ingredient added')
+      }
       onDone()
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not add ingredient')
+      toast.error(err instanceof Error ? err.message : isEdit ? 'Could not update ingredient' : 'Could not add ingredient')
     } finally {
       setSaving(false)
     }
@@ -384,7 +436,14 @@ function AddIngredientForm({
 
   return (
     <form className="inventory-form" onSubmit={submit} noValidate>
-      <h3 style={{ margin: 0 }}>New ingredient</h3>
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 style={{ margin: 0 }}>{isEdit ? 'Edit ingredient' : 'New ingredient'}</h3>
+        {onCancel ? (
+          <Button type="button" variant="ghost" size="sm" className="ml-auto h-7" onClick={onCancel}>
+            Cancel
+          </Button>
+        ) : null}
+      </div>
       <div className="inventory-form-grid">
         <div className="grid gap-1.5">
           <Label>Name</Label>
@@ -397,10 +456,15 @@ function AddIngredientForm({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {UNITS.map((u) => (
-                <SelectItem key={u} value={u}>
-                  {u}
-                </SelectItem>
+              {UNIT_GROUPS.map((group) => (
+                <SelectGroup key={group}>
+                  <SelectLabel>{group}</SelectLabel>
+                  {UNIT_OPTIONS.filter((u) => u.group === group).map((u) => (
+                    <SelectItem key={u.code} value={u.code}>
+                      {u.label}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
               ))}
             </SelectContent>
           </Select>
@@ -409,10 +473,18 @@ function AddIngredientForm({
           <Label>Category</Label>
           <Input value={category} onChange={(e) => setCategory(e.target.value)} placeholder="Protein" />
         </div>
-        <div className="grid gap-1.5">
-          <Label>Opening qty</Label>
-          <Input type="number" min={0} step="any" value={qty} onChange={(e) => setQty(e.target.value)} />
-        </div>
+        {!isEdit ? (
+          <div className="grid gap-1.5">
+            <Label>Opening qty</Label>
+            <Input type="number" min={0} step="any" value={qty} onChange={(e) => setQty(e.target.value)} />
+          </div>
+        ) : (
+          <div className="grid gap-1.5">
+            <Label>On hand</Label>
+            <Input value={fmtQty(ingredient!.qtyOnHand, ingredient!.unit)} disabled />
+            <p className="text-[11px] text-muted-foreground m-0">Use Receive / Adjust to change quantity.</p>
+          </div>
+        )}
         <div className="grid gap-1.5">
           <Label>Unit cost (UGX)</Label>
           <Input type="number" min={0} value={unitCost} onChange={(e) => setUnitCost(e.target.value)} />
@@ -421,9 +493,51 @@ function AddIngredientForm({
           <Label>Low-stock at</Label>
           <Input type="number" min={0} step="any" value={threshold} onChange={(e) => setThreshold(e.target.value)} />
         </div>
+        <div className="grid gap-1.5">
+          <Label>Par level</Label>
+          <Input
+            type="number"
+            min={0}
+            step="any"
+            value={parLevel}
+            onChange={(e) => setParLevel(e.target.value)}
+            placeholder="Target on hand"
+          />
+          <p className="text-[11px] text-muted-foreground m-0">Ideal stock you want to keep.</p>
+        </div>
+        <div className="grid gap-1.5">
+          <Label>Reorder qty</Label>
+          <Input
+            type="number"
+            min={0}
+            step="any"
+            value={reorderQty}
+            onChange={(e) => setReorderQty(e.target.value)}
+            placeholder="Order this much when low"
+          />
+          <p className="text-[11px] text-muted-foreground m-0">Suggested buy qty for Purchase Orders.</p>
+        </div>
+        <div className="grid gap-1.5">
+          <Label>SKU</Label>
+          <Input value={sku} onChange={(e) => setSku(e.target.value)} placeholder="Optional" />
+        </div>
+        {isEdit ? (
+          <div className="grid gap-1.5">
+            <Label>Status</Label>
+            <Select value={active ? 'active' : 'inactive'} onValueChange={(v) => setActive(v === 'active')}>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="active">Active</SelectItem>
+                <SelectItem value="inactive">Inactive</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        ) : null}
       </div>
       <Button type="submit" disabled={saving}>
-        {saving ? 'Saving…' : 'Save ingredient'}
+        {saving ? 'Saving…' : isEdit ? 'Save changes' : 'Save ingredient'}
       </Button>
     </form>
   )
@@ -576,6 +690,14 @@ function StockActionForm({
   )
 }
 
+type RecipeDraftLine = {
+  ingredientId: string
+  qtyPerSale: string
+  lineUnit: string
+  /** 1 stockUnit = this many lineUnits (e.g. 1 bunch = 25 pcs). */
+  lineUnitsPerStockUnit: string
+}
+
 function RecipesTab({
   businessId,
   foodItems,
@@ -586,10 +708,29 @@ function RecipesTab({
   ingredients: Ingredient[]
 }) {
   const [selectedId, setSelectedId] = useState(foodItems[0]?.id ?? '')
-  const [lines, setLines] = useState<Array<{ ingredientId: string; qtyPerSale: string; lineUnit: string }>>([])
+  const [lines, setLines] = useState<RecipeDraftLine[]>([])
   const [meta, setMeta] = useState<{ sellPrice: number; estimatedCost: number; marginPercent: number | null; name: string } | null>(null)
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
+  /** known factors keyed as `${from}:${to}` → factor (to = from × factor) */
+  const [convMap, setConvMap] = useState<Record<string, number>>({})
+
+  const refreshConversions = useCallback(async () => {
+    try {
+      const rows = await inventoryApi.listUnitConversions(businessId)
+      const next: Record<string, number> = {}
+      for (const row of rows) {
+        next[`${row.fromUnit}:${row.toUnit}`] = Number(row.factor)
+      }
+      setConvMap(next)
+    } catch {
+      // keep last known map
+    }
+  }, [businessId])
+
+  useEffect(() => {
+    void refreshConversions()
+  }, [refreshConversions])
 
   useEffect(() => {
     if (!selectedId) return
@@ -600,11 +741,15 @@ function RecipesTab({
       .then((recipe) => {
         if (cancelled) return
         setLines(
-          recipe.lines.map((l) => ({
-            ingredientId: l.ingredientId,
-            qtyPerSale: String(l.qtyPerSale),
-            lineUnit: l.lineUnit || '',
-          })),
+          recipe.lines.map((l) => {
+            const stock = l.unit
+            return {
+              ingredientId: l.ingredientId,
+              qtyPerSale: String(l.qtyPerSale),
+              lineUnit: l.lineUnit && l.lineUnit !== stock ? l.lineUnit : '',
+              lineUnitsPerStockUnit: '',
+            }
+          }),
         )
         setMeta({
           sellPrice: recipe.sellPrice,
@@ -622,20 +767,76 @@ function RecipesTab({
     }
   }, [businessId, selectedId])
 
+  // Prefill empty “1 stock = N recipe units” from saved conversions (does not overwrite edits).
+  useEffect(() => {
+    setLines((prev) =>
+      prev.map((l) => {
+        if (l.lineUnitsPerStockUnit.trim()) return l
+        const ing = ingredients.find((i) => i.id === l.ingredientId)
+        if (!ing || !l.lineUnit || l.lineUnit === ing.unit) return l
+        const stockToLine = convMap[`${ing.unit}:${l.lineUnit}`]
+        if (!(stockToLine > 0)) return l
+        return { ...l, lineUnitsPerStockUnit: String(stockToLine) }
+      }),
+    )
+  }, [convMap, ingredients])
+
+  const factorToStock = useCallback(
+    (lineUnit: string, stockUnit: string, customPerStock: string) => {
+      if (!lineUnit || lineUnit === stockUnit) return 1
+      const builtIn = builtInFactor(lineUnit, stockUnit)
+      if (builtIn != null) return builtIn
+      const fromMap = convMap[`${lineUnit}:${stockUnit}`]
+      if (typeof fromMap === 'number' && fromMap > 0) return fromMap
+      const perStock = Number(customPerStock)
+      if (Number.isFinite(perStock) && perStock > 0) return 1 / perStock
+      return null
+    },
+    [convMap],
+  )
+
   const liveCost = useMemo(() => {
     return lines.reduce((sum, line) => {
       const ing = ingredients.find((i) => i.id === line.ingredientId)
       const qty = Number(line.qtyPerSale) || 0
       if (!ing || qty <= 0) return sum
-      return sum + Math.round(qty * ing.avgUnitCost)
+      const effective = line.lineUnit || ing.unit
+      const factor = factorToStock(effective, ing.unit, line.lineUnitsPerStockUnit)
+      if (factor == null) return sum
+      return sum + Math.round(qty * factor * ing.avgUnitCost)
     }, 0)
-  }, [lines, ingredients])
+  }, [lines, ingredients, factorToStock])
 
   async function save() {
     if (!selectedId) return
+    for (const l of lines) {
+      if (!l.ingredientId || !(Number(l.qtyPerSale) > 0)) continue
+      const ing = ingredients.find((i) => i.id === l.ingredientId)
+      if (!ing) continue
+      const effective = l.lineUnit || ing.unit
+      if (needsCustomConversion(effective, ing.unit) && !(Number(l.lineUnitsPerStockUnit) > 0) && !convMap[`${effective}:${ing.unit}`]) {
+        toast.error(
+          `${ing.name}: set how many ${effective} are in 1 ${ing.unit} (e.g. plate pcs from a bunch).`,
+        )
+        return
+      }
+    }
     const payload = lines
       .filter((l) => l.ingredientId && Number(l.qtyPerSale) > 0)
-      .map((l) => ({ ingredientId: l.ingredientId, qtyPerSale: Number(l.qtyPerSale), lineUnit: l.lineUnit || undefined }))
+      .map((l) => {
+        const ing = ingredients.find((i) => i.id === l.ingredientId)
+        const stock = ing?.unit ?? ''
+        const effective = l.lineUnit || stock
+        const needs = Boolean(ing && needsCustomConversion(effective, stock))
+        const perStock = Number(l.lineUnitsPerStockUnit)
+        return {
+          ingredientId: l.ingredientId,
+          qtyPerSale: Number(l.qtyPerSale),
+          lineUnit: l.lineUnit || undefined,
+          lineUnitsPerStockUnit:
+            needs && Number.isFinite(perStock) && perStock > 0 ? perStock : undefined,
+        }
+      })
     setSaving(true)
     try {
       const recipe = await inventoryApi.setRecipe(businessId, selectedId, payload)
@@ -645,6 +846,7 @@ function RecipesTab({
         marginPercent: recipe.marginPercent,
         name: recipe.catalogItemName,
       })
+      await refreshConversions()
       toast.success('Recipe saved')
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not save recipe')
@@ -730,23 +932,18 @@ function RecipesTab({
         ) : (
           <div className="inventory-form">
             {lines.map((line, index) => {
-              const ing = ingredients.find(i => i.id === line.ingredientId)
-              // Compatible units for this ingredient's family
-              const massUnits = ['kg', 'g']
-              const volUnits  = ['L', 'ml']
-              const compatibleUnits = ing
-                ? massUnits.includes(ing.unit) ? massUnits
-                  : volUnits.includes(ing.unit)  ? volUnits
-                  : [ing.unit]
-                : []
-              const effectiveUnit = line.lineUnit || ing?.unit || ''
-              // Yield hint: e.g. 500g = 0.5 kg
-              const showConversion = ing && effectiveUnit && effectiveUnit !== ing.unit
-              const convFactor: Record<string,number> = {'g:kg':0.001,'kg:g':1000,'ml:L':0.001,'L:ml':1000}
-              const factor = convFactor[`${effectiveUnit}:${ing?.unit}`]
-              const convertedQty = factor && Number(line.qtyPerSale) > 0
-                ? (Number(line.qtyPerSale) * factor).toFixed(4).replace(/\.?0+$/, '')
+              const ing = ingredients.find((i) => i.id === line.ingredientId)
+              const stockUnit = ing?.unit || ''
+              const effectiveUnit = line.lineUnit || stockUnit
+              const customNeeded = Boolean(ing && needsCustomConversion(effectiveUnit, stockUnit))
+              const factor = ing
+                ? factorToStock(effectiveUnit, stockUnit, line.lineUnitsPerStockUnit)
                 : null
+              const convertedQty =
+                factor != null && Number(line.qtyPerSale) > 0
+                  ? (Number(line.qtyPerSale) * factor).toFixed(4).replace(/\.?0+$/, '')
+                  : null
+              const recipeUnits = allRecipeUnits()
 
               return (
               <div key={`${line.ingredientId}-${index}`} style={{ display: 'grid', gap: 8, paddingBottom: 12, borderBottom: '1px solid var(--border)' }}>
@@ -757,7 +954,12 @@ function RecipesTab({
                       value={line.ingredientId}
                       onValueChange={(value) => {
                         const next = [...lines]
-                        next[index] = { ...next[index], ingredientId: value, lineUnit: '' }
+                        next[index] = {
+                          ...next[index],
+                          ingredientId: value,
+                          lineUnit: '',
+                          lineUnitsPerStockUnit: '',
+                        }
                         setLines(next)
                       }}
                     >
@@ -765,9 +967,9 @@ function RecipesTab({
                         <SelectValue placeholder="Pick ingredient" />
                       </SelectTrigger>
                       <SelectContent>
-                        {ingredients.map((ing) => (
-                          <SelectItem key={ing.id} value={ing.id}>
-                            {ing.name} (stocked in {ing.unit})
+                        {ingredients.map((row) => (
+                          <SelectItem key={row.id} value={row.id}>
+                            {row.name} (stocked in {row.unit})
                           </SelectItem>
                         ))}
                       </SelectContent>
@@ -788,43 +990,76 @@ function RecipesTab({
                           setLines(next)
                         }}
                       />
-                      {/* Unit selector — only shown when ingredient has compatible units */}
-                      {compatibleUnits.length > 1 ? (
-                        <Select
-                          value={line.lineUnit || ing?.unit || ''}
-                          onValueChange={(v) => {
-                            const next = [...lines]
-                            next[index] = { ...next[index], lineUnit: v === ing?.unit ? '' : v }
-                            setLines(next)
-                          }}
-                        >
-                          <SelectTrigger style={{ width: 80, flexShrink: 0 }}>
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {compatibleUnits.map(u => (
-                              <SelectItem key={u} value={u}>{u}</SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      ) : (
-                        <span style={{ display: 'flex', alignItems: 'center', padding: '0 8px', fontSize: 13, color: 'var(--muted-foreground)', flexShrink: 0 }}>
-                          {ing?.unit ?? ''}
-                        </span>
-                      )}
+                      <Select
+                        value={effectiveUnit}
+                        onValueChange={(v) => {
+                          const next = [...lines]
+                          const stockToLine = ing ? convMap[`${ing.unit}:${v}`] : undefined
+                          next[index] = {
+                            ...next[index],
+                            lineUnit: v === stockUnit ? '' : v,
+                            lineUnitsPerStockUnit:
+                              stockToLine && stockToLine > 0 ? String(stockToLine) : '',
+                          }
+                          setLines(next)
+                        }}
+                      >
+                        <SelectTrigger style={{ width: 96, flexShrink: 0 }}>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {UNIT_GROUPS.map((group) => (
+                            <SelectGroup key={group}>
+                              <SelectLabel>{group}</SelectLabel>
+                              {UNIT_OPTIONS.filter((u) => u.group === group).map((u) => (
+                                <SelectItem key={u.code} value={u.code}>
+                                  {u.code}
+                                  {u.code === stockUnit ? ' (stock)' : ''}
+                                </SelectItem>
+                              ))}
+                            </SelectGroup>
+                          ))}
+                          {/* Ensure current code is listed even if somehow missing */}
+                          {effectiveUnit && !recipeUnits.includes(effectiveUnit) ? (
+                            <SelectItem value={effectiveUnit}>{effectiveUnit}</SelectItem>
+                          ) : null}
+                        </SelectContent>
+                      </Select>
                     </div>
-                    {/* Yield conversion hint */}
-                    {showConversion && convertedQty && (
+                    {customNeeded ? (
+                      <div className="grid gap-1">
+                        <Label className="text-[11px] text-muted-foreground font-normal">
+                          How many {effectiveUnit} in 1 {stockUnit}?
+                        </Label>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <span style={{ fontSize: 12, color: 'var(--muted-foreground)', whiteSpace: 'nowrap' }}>
+                            1 {stockUnit} =
+                          </span>
+                          <Input
+                            type="number"
+                            min={0}
+                            step="any"
+                            className="h-8 max-w-[7rem]"
+                            value={line.lineUnitsPerStockUnit}
+                            placeholder="e.g. 25"
+                            onChange={(e) => {
+                              const next = [...lines]
+                              next[index] = { ...next[index], lineUnitsPerStockUnit: e.target.value }
+                              setLines(next)
+                            }}
+                          />
+                          <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>{effectiveUnit}</span>
+                        </div>
+                        <p style={{ margin: 0, fontSize: 11, color: 'var(--muted-foreground)' }}>
+                          Example: matooke bought as a bunch, plated as pcs — set how many pcs you get from 1 bunch.
+                        </p>
+                      </div>
+                    ) : null}
+                    {convertedQty && ing ? (
                       <p style={{ margin: 0, fontSize: 11, color: 'var(--muted-foreground)' }}>
-                        = {convertedQty} {ing?.unit} deducted from stock
+                        = {convertedQty} {ing.unit} deducted from stock
                       </p>
-                    )}
-                    {/* Custom conversion hint for cross-family units */}
-                    {ing && effectiveUnit && !compatibleUnits.includes(effectiveUnit) && (
-                      <p className="inv-tone-warn" style={{ margin: 0, fontSize: 11 }}>
-                        Unit mismatch — add a custom conversion in Inventory settings
-                      </p>
-                    )}
+                    ) : null}
                   </div>
 
                   <div className="flex items-end">
@@ -844,7 +1079,15 @@ function RecipesTab({
               type="button"
               variant="outline"
               onClick={() =>
-                setLines([...lines, { ingredientId: ingredients[0]?.id ?? '', qtyPerSale: '1', lineUnit: '' }])
+                setLines([
+                  ...lines,
+                  {
+                    ingredientId: ingredients[0]?.id ?? '',
+                    qtyPerSale: '1',
+                    lineUnit: '',
+                    lineUnitsPerStockUnit: '',
+                  },
+                ])
               }
             >
               Add line
@@ -878,7 +1121,7 @@ function MovementsTab({
   }, [movements, search])
 
   const pagination = usePagination(filtered, {
-    initialPageSize: 20,
+    initialPageSize: 10,
     resetKey: `${search}|${filtered.length}`,
   })
   const { pageItems } = pagination

@@ -57,7 +57,7 @@ export function Dashboard({
 
   const pagination = useServerPagination({
     totalItems,
-    initialPageSize: 20,
+    initialPageSize: 10,
     resetKey: business.id,
   })
 

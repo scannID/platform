@@ -173,7 +173,7 @@ export default function TicketingPage() {
     )
   }, [createdEvents, q])
   const eventsPagination = usePagination(filtered, {
-    initialPageSize: 20,
+    initialPageSize: 10,
     resetKey: q,
   })
 
@@ -214,7 +214,7 @@ export default function TicketingPage() {
   })
   const attendees = detailTickets.filter((t) => t.id !== master?.id)
   const attendeesPagination = usePagination(attendees, {
-    initialPageSize: 20,
+    initialPageSize: 10,
     resetKey: selected?.eventId ?? '',
   })
   const sold = selected?.paidTickets ?? attendees.filter((t) => t.paymentStatus === 'Paid').length

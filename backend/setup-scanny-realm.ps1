@@ -233,6 +233,15 @@ Ensure-UserWithRole `
   -RoleName 'RENT_MANAGER'
 
 Ensure-UserWithRole `
+  -Username 'qtyiemaprops@scanny.local' `
+  -Email 'qtyiemaprops@scanny.local' `
+  -FirstName 'Qtyiema' `
+  -LastName 'Properties' `
+  -Password 'QtyiemaProps@2026!' `
+  -RoleName 'RENT_MANAGER'
+
+# Legacy bulk-seed login (single-tower). Prefer qtyiemaprops@scanny.local.
+Ensure-UserWithRole `
   -Username 'lakeview@scanny.local' `
   -Email 'lakeview@scanny.local' `
   -FirstName 'Lakeview' `
@@ -250,5 +259,5 @@ Write-Output '  Merchant app  (:5173): pentagon@scanny.local / Pentagon@2026!'
 Write-Output '  Merchant app  (:5173): testuser / password'
 Write-Output '  Rent Manager  (:5173): rentmanager@scanny.local / RentManager@2026!'
 Write-Output '  Rent Manager  (:5173): propertymgr@scanny.local / PropertyMgr@2026!'
-Write-Output '  Rent Manager  (:5173): lakeview@scanny.local / Lakeview@2026!  (520-unit bulk seed)'
+Write-Output '  Rent Manager  (:5173): qtyiemaprops@scanny.local / QtyiemaProps@2026!  (multi-property company seed)'
 Write-Output '  Admin console (:5174): adminuser / Admin@2026!'

@@ -24,6 +24,8 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { InlineSpinner } from '../components/LoadingSpinner'
+import { PaginationBar } from '../components/PaginationBar'
+import { usePagination } from '../hooks/usePagination'
 import { adminUsersApi } from '../api/services'
 import {
   type AdminUserRow,
@@ -70,6 +72,8 @@ export default function AdminsPage() {
 
   // Resend invite
   const [resending, setResending] = useState(false)
+
+  const adminsPagination = usePagination(admins, { initialPageSize: 10 })
 
   const load = useCallback(async () => {
     try {
@@ -247,7 +251,7 @@ export default function AdminsPage() {
                   </td>
                 </tr>
               )}
-              {admins.map((admin) => {
+              {adminsPagination.pageItems.map((admin) => {
                 const isExpanded = expandedId === admin.id
                 return (
                   <>
@@ -404,6 +408,7 @@ export default function AdminsPage() {
             </tbody>
           </table>
         </div>
+        <PaginationBar pagination={adminsPagination} hideWhenEmpty={false} />
       </div>
 
       {/* ── Invite sheet ── */}

@@ -3,7 +3,7 @@ import type { OrderStatus } from '../../api/types'
 import type { PaymentProvider, PaymentStatus } from '../payments'
 import { OrderStatusTracker } from '../OrderStatusTracker'
 import { maskUgPhone } from '../../lib/phone'
-import { currency, usdEquiv } from '../utils'
+import { currency } from '../utils'
 
 export type SplitShareLive = {
   name: string
@@ -97,10 +97,7 @@ export function WaitingStep({
         </div>
         <div>
           <span>Amount</span>
-          <strong>
-            {currency(total)}
-            {usdEquiv(total) ? <span className="cm-usd">{usdEquiv(total)}</span> : null}
-          </strong>
+          <strong>{currency(total)}</strong>
         </div>
         <div>
           <span>Status</span>

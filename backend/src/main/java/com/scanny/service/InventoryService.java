@@ -35,7 +35,16 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class InventoryService {
 
-    private static final Set<String> UNITS = Set.of("kg", "g", "L", "ml", "pcs", "portion");
+    /** Food & drink stock units — keep codes ≤ 16 chars (ingredients.unit). */
+    private static final Set<String> UNITS = Set.of(
+            // Weight
+            "kg", "g",
+            // Volume
+            "L", "ml", "cl", "tbsp", "tsp",
+            // Count / pack
+            "pcs", "portion", "bottle", "can", "crate", "pack", "case",
+            "dozen", "bag", "bunch", "scoop", "shot", "glass", "cup"
+    );
 
     private final IngredientRepository ingredientRepository;
     private final RecipeLineRepository recipeLineRepository;
@@ -108,6 +117,8 @@ public class InventoryService {
         ingredient.setAvgUnitCost(request.avgUnitCost() == null ? 0 : request.avgUnitCost());
         ingredient.setQtyOnHand(normalizeQty(request.qtyOnHand()));
         ingredient.setLowStockThreshold(normalizeQty(request.lowStockThreshold()));
+        ingredient.setParLevel(normalizeQty(request.parLevel()));
+        ingredient.setReorderQty(normalizeQty(request.reorderQty()));
         ingredient.setSku(blankToEmpty(request.sku()));
         ingredient.setCreatedAt(Instant.now());
         Ingredient saved = ingredientRepository.save(ingredient);
@@ -153,6 +164,12 @@ public class InventoryService {
         }
         if (request.lowStockThreshold() != null) {
             ingredient.setLowStockThreshold(normalizeQty(request.lowStockThreshold()));
+        }
+        if (request.parLevel() != null) {
+            ingredient.setParLevel(normalizeQty(request.parLevel()));
+        }
+        if (request.reorderQty() != null) {
+            ingredient.setReorderQty(normalizeQty(request.reorderQty()));
         }
         if (request.sku() != null) {
             ingredient.setSku(blankToEmpty(request.sku()));
@@ -400,7 +417,7 @@ public class InventoryService {
         List<InventoryDtos.RecipeLineResponse> lines = recipeLineRepository
                 .findActiveByItemId(catalogItemId)
                 .stream()
-                .map(InventoryDtos.RecipeLineResponse::from)
+                .map(line -> toLineResponse(line, businessId))
                 .toList();
         return toRecipeResponse(item, lines);
     }
@@ -430,11 +447,22 @@ public class InventoryService {
             }
             Ingredient ingredient = requireIngredient(businessId, lineReq.ingredientId());
             String lineUnit = lineReq.lineUnit() != null ? lineReq.lineUnit().trim() : "";
-
-            // Validate unit compatibility — check DB first (business-specific), then same-family
             if (!lineUnit.isBlank()) {
-                unitConversionService.validateCompatible(
-                    lineUnit, ingredient.getUnit(), ingredient.getBusiness().getId());
+                normalizeUnit(lineUnit); // allowlist check
+            }
+
+            String stockUnit = ingredient.getUnit();
+            // Flexible UOM: merchant can say "1 bunch = 25 pcs" when plating matooke, etc.
+            if (!lineUnit.isBlank()
+                    && !lineUnit.equalsIgnoreCase(stockUnit)
+                    && lineReq.lineUnitsPerStockUnit() != null) {
+                unitConversionService.upsertBusinessPair(
+                        businessId, stockUnit, lineUnit, lineReq.lineUnitsPerStockUnit());
+            }
+
+            // Validate unit compatibility — custom conversion, then same-family built-ins
+            if (!lineUnit.isBlank()) {
+                unitConversionService.validateCompatible(lineUnit, stockUnit, businessId);
             }
 
             RecipeLine line = new RecipeLine();
@@ -452,9 +480,22 @@ public class InventoryService {
         }
 
         List<InventoryDtos.RecipeLineResponse> lines = saved.stream()
-                .map(InventoryDtos.RecipeLineResponse::from)
+                .map(line -> toLineResponse(line, businessId))
                 .toList();
         return toRecipeResponse(item, lines);
+    }
+
+    @Transactional(readOnly = true)
+    public List<InventoryDtos.UnitConversionResponse> listUnitConversions(String businessId) {
+        merchantAccessService.requireOwnedBusiness(businessId);
+        return unitConversionService.listForBusiness(businessId).stream()
+                .map(c -> new InventoryDtos.UnitConversionResponse(
+                        c.getFromUnit(),
+                        c.getToUnit(),
+                        c.getFactor(),
+                        c.getBusinessId() != null && !c.getBusinessId().isBlank()
+                ))
+                .toList();
     }
 
     @Transactional(readOnly = true)
@@ -753,6 +794,31 @@ public class InventoryService {
         // The CONSUME_REVERSE rows serve as the idempotency guard.
     }
 
+    private InventoryDtos.RecipeLineResponse toLineResponse(RecipeLine line, String businessId) {
+        Ingredient ingredient = line.getIngredient();
+        BigDecimal qty = line.getQtyPerSale();
+        String effectiveLineUnit = line.effectiveUnit();
+        int estimated = unitConversionService.estimateCost(
+                qty,
+                effectiveLineUnit,
+                ingredient.getUnit(),
+                ingredient.getAvgUnitCost(),
+                businessId
+        );
+        return new InventoryDtos.RecipeLineResponse(
+                line.getId(),
+                ingredient.getId(),
+                ingredient.getName(),
+                ingredient.getUnit(),
+                effectiveLineUnit,
+                qty,
+                ingredient.getAvgUnitCost(),
+                estimated,
+                line.getRecipeVersion(),
+                line.getEffectiveFrom()
+        );
+    }
+
     private InventoryDtos.RecipeResponse toRecipeResponse(
             CatalogItem item,
             List<InventoryDtos.RecipeLineResponse> lines
@@ -932,7 +998,9 @@ public class InventoryService {
     private static String normalizeUnit(String unit) {
         String normalized = unit == null ? "pcs" : unit.trim();
         if (!UNITS.contains(normalized)) {
-            throw new ApiException(400, "Unit must be one of: kg, g, L, ml, pcs, portion.");
+            throw new ApiException(400,
+                    "Unit must be one of: kg, g, L, ml, cl, tbsp, tsp, pcs, portion, "
+                            + "bottle, can, crate, pack, case, dozen, bag, bunch, scoop, shot, glass, cup.");
         }
         return normalized;
     }

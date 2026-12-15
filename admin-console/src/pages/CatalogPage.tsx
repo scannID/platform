@@ -16,7 +16,7 @@ export default function CatalogPage() {
   const { data, loading, error } = useCatalog()
   const items = data?.items ?? []
   const summary = data?.summary
-  const pagination = usePagination(items, { initialPageSize: 20 })
+  const pagination = usePagination(items, { initialPageSize: 10 })
 
   return (
     <>

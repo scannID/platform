@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Label } from '@/components/ui/label'
 import {
   Select,
@@ -30,21 +30,38 @@ export default function CategoryField({
   disabled?: boolean
 }) {
   const [showAddPopover, setShowAddPopover] = useState(false)
+  /** Keep newly created names in the select even before parent business refresh lands. */
+  const [localExtra, setLocalExtra] = useState<string[]>([])
+
+  const options = useMemo(() => {
+    const merged = [...categories, ...localExtra, value].filter(Boolean)
+    return [...new Set(merged)]
+  }, [categories, localExtra, value])
 
   async function saveCategory(name: string) {
+    const trimmed = name.trim()
+    if (!trimmed) return
     if (onAddCategory) {
-      await onAddCategory(name)
+      const list = await onAddCategory(trimmed)
+      if (Array.isArray(list) && list.length) {
+        setLocalExtra((prev) => [...new Set([...prev, ...list, trimmed])])
+      } else {
+        setLocalExtra((prev) => [...new Set([...prev, trimmed])])
+      }
+    } else {
+      setLocalExtra((prev) => [...new Set([...prev, trimmed])])
     }
-    onChange(name)
+    onChange(trimmed)
   }
 
   const fieldRow = (
     <div className="flex gap-2">
       <Select
-        value={value || undefined}
+        value={value && options.includes(value) ? value : undefined}
         onValueChange={(next) => {
           if (next === NEW_CATEGORY) {
-            setShowAddPopover(true)
+            // Defer so the select can close before the popover opens.
+            window.setTimeout(() => setShowAddPopover(true), 0)
             return
           }
           onChange(next)
@@ -54,8 +71,8 @@ export default function CategoryField({
         <SelectTrigger id={id} className={`flex-1 ${error ? 'border-destructive' : ''}`} aria-invalid={error}>
           <SelectValue placeholder="Choose a category" />
         </SelectTrigger>
-        <SelectContent>
-          {categories.map((category) => (
+        <SelectContent className="z-[90]">
+          {options.map((category) => (
             <SelectItem key={category} value={category}>
               {category}
             </SelectItem>

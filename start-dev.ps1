@@ -3,14 +3,15 @@
 #   .\start-dev.ps1              # Keycloak + API (H2)
 #   .\start-dev.ps1 -Frontend    # also npm run dev on :5173
 #   .\start-dev.ps1 -Admin       # also admin console on :5174
-#   .\start-dev.ps1 -All         # everything
-#   .\start-dev.ps1 -All -Https  # serve the apps over HTTPS (phone camera / gate scanner)
+#   .\start-dev.ps1 -All         # everything over HTTP (no cert warning; rent/phone QRs work)
+#   .\start-dev.ps1 -All -Https  # HTTPS for gate-scanner camera (self-signed cert warning)
 
 param(
     [switch]$Frontend,
     [switch]$Admin,
     [switch]$All,
     [switch]$Https,
+    [switch]$Http,
     [switch]$SkipKeycloak,
     [switch]$SkipBackend,
     [string]$HostIp
@@ -27,6 +28,17 @@ $LauncherDir = Join-Path $Root '.dev\launchers'
 if ($HostIp -match '^-') {
     throw "Invalid -HostIp value '$HostIp'. Use -All, -Frontend, or -Admin switches instead."
 }
+
+if ($Http -and $Https) {
+    throw 'Pass either -Http or -Https, not both.'
+}
+
+if ($All) {
+    $Frontend = $true
+    $Admin = $true
+}
+# Gate-scanner camera needs HTTPS (-Https). Plain -All stays on HTTP so
+# localhost works with no "Your connection is not private" interstitial.
 
 if (-not $HostIp) {
     # Prefer Wi-Fi LAN IP so phone QRs reach this PC on the current network.
@@ -46,8 +58,19 @@ if (-not $HostIp) {
 }
 
 $WebScheme = if ($Https) { 'https' } else { 'http' }
+# API stays HTTP locally; Vite proxies /api so phones only need :5173.
+# WS stays ws:// (backend is not TLS) — same-origin pages talk to API via the Vite proxy.
 $ScanBaseUrl = "${WebScheme}://$HostIp`:5173"
+$ApiBaseUrl = "http://$HostIp`:4000/api"
+$WsBaseUrl = "ws://$HostIp`:4000"
+# Desktop Keycloak stays on localhost; realm bootstrap also adds LAN redirect URIs.
+$KeycloakUrl = 'http://localhost:8080'
+$DevHttpsFlag = if ($Https) { '1' } else { '0' }
+
 Write-Host "  QR / phone host: $ScanBaseUrl" -ForegroundColor DarkGray
+if ($Https) {
+    Write-Host '  HTTPS on — gate camera + phone Web Crypto work after accepting the cert once.' -ForegroundColor DarkGray
+}
 
 function Read-DotEnvValue([string]$Path, [string]$Key) {
     if (-not (Test-Path $Path)) { return '' }
@@ -58,20 +81,36 @@ function Read-DotEnvValue([string]$Path, [string]$Key) {
     return ($line -replace ("^\s*" + [regex]::Escape($Key) + "\s*=\s*"), '').Trim().Trim('"').Trim("'")
 }
 
+function Read-LauncherEnv([string]$Name, [string]$Key) {
+    $path = Join-Path $LauncherDir "$Name.ps1"
+    if (-not (Test-Path $path)) { return '' }
+    $line = Get-Content $path -ErrorAction SilentlyContinue |
+        Where-Object { $_ -match ("^\s*\`$env:" + [regex]::Escape($Key) + "\s*=") } |
+        Select-Object -First 1
+    if (-not $line) { return '' }
+    if ($line -match "=\s*'([^']*)'") { return $Matches[1] }
+    if ($line -match '=\s*"([^"]*)"') { return $Matches[1] }
+    return ($line -replace ("^\s*\`$env:" + [regex]::Escape($Key) + "\s*=\s*"), '').Trim().Trim('"').Trim("'")
+}
+
 # Keep .env files in sync so a leftover Vite/.env doesn't bake a dead DHCP lease into QRs.
 function Sync-ScanBaseEnv([string]$Path, [hashtable]$Replacements) {
     if (-not (Test-Path $Path)) { return $false }
     $text = Get-Content $Path -Raw
+    if ($null -eq $text) { $text = '' }
     $next = $text
     foreach ($key in $Replacements.Keys) {
         $val = $Replacements[$key]
         if ($next -match "(?m)^\s*$([regex]::Escape($key))\s*=") {
             $next = [regex]::Replace($next, "(?m)^\s*$([regex]::Escape($key))\s*=.*$", "$key=$val")
+        } else {
+            if ($next.Length -gt 0 -and -not $next.EndsWith("`n")) { $next += "`n" }
+            $next += "$key=$val`n"
         }
     }
     if ($next -ne $text) {
         Set-Content -Path $Path -Value $next -NoNewline
-        Write-Host "  updated $(Split-Path $Path -Leaf) scan host → $HostIp" -ForegroundColor DarkGray
+        Write-Host "  updated $(Split-Path $Path -Leaf) → $ScanBaseUrl" -ForegroundColor DarkGray
         return $true
     }
     return $false
@@ -82,21 +121,46 @@ if (-not $previousScanBase) {
     $previousScanBase = Read-DotEnvValue (Join-Path $Root 'backend\.env') 'SCAN_BASE_URL'
 }
 $scanHostChanged = $previousScanBase -and ($previousScanBase.TrimEnd('/') -ne $ScanBaseUrl.TrimEnd('/'))
+
 [void](Sync-ScanBaseEnv (Join-Path $Root '.env') @{
-    VITE_API_BASE_URL  = "http://$HostIp`:4000/api"
+    VITE_API_BASE_URL  = $ApiBaseUrl
     VITE_SCAN_BASE_URL = $ScanBaseUrl
-    VITE_WS_BASE_URL   = "ws://$HostIp`:4000"
+    VITE_WS_BASE_URL   = $WsBaseUrl
+    VITE_KEYCLOAK_URL  = $KeycloakUrl
+    VITE_DEV_HTTPS     = $DevHttpsFlag
 })
 [void](Sync-ScanBaseEnv (Join-Path $Root 'backend\.env') @{
     SCAN_BASE_URL = $ScanBaseUrl
 })
+
+# Stale one-off launchers have historically reintroduced dead DHCP IPs (e.g. .219).
+Get-ChildItem -Path $LauncherDir -Filter 'backend-*.ps1' -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -ne 'backend.ps1' } |
+    ForEach-Object {
+        Write-Host "  removing stale launcher $($_.Name)" -ForegroundColor Yellow
+        Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue
+    }
+
+$launcherFrontendScan = Read-LauncherEnv 'frontend' 'VITE_SCAN_BASE_URL'
+$launcherFrontendHttps = Read-LauncherEnv 'frontend' 'VITE_DEV_HTTPS'
+$launcherBackendScan = Read-LauncherEnv 'backend' 'SCAN_BASE_URL'
+$frontendEnvStale = (
+    ($launcherFrontendScan -and ($launcherFrontendScan.TrimEnd('/') -ne $ScanBaseUrl.TrimEnd('/'))) -or
+    ($launcherFrontendHttps -and ($launcherFrontendHttps -ne $DevHttpsFlag))
+)
+$backendEnvStale = $launcherBackendScan -and ($launcherBackendScan.TrimEnd('/') -ne $ScanBaseUrl.TrimEnd('/'))
+
+# -All always bounce API + SPAs so a prior manual restart cannot leave QR host/scheme drift.
+$refreshBackend = $All -or $scanHostChanged -or $backendEnvStale
+$refreshFrontend = $All -or $scanHostChanged -or $frontendEnvStale
+$refreshAdmin = $All -or $scanHostChanged -or $frontendEnvStale
+
 if ($scanHostChanged) {
     Write-Host "  scan host changed: $previousScanBase → $ScanBaseUrl (will refresh listeners)" -ForegroundColor Yellow
-}
-
-if ($All) {
-    $Frontend = $true
-    $Admin = $true
+} elseif ($All) {
+    Write-Host '  -All: forcing API + SPA refresh so QR URLs match this Wi-Fi lease' -ForegroundColor Yellow
+} elseif ($frontendEnvStale -or $backendEnvStale) {
+    Write-Host '  launcher env stale vs current Wi-Fi — refreshing mismatched services' -ForegroundColor Yellow
 }
 
 function Test-PortListening([int]$Port) {
@@ -109,11 +173,11 @@ function Stop-PortListeners([int]$Port, [string]$Label) {
         Select-Object -ExpandProperty OwningProcess -Unique
     ) | Where-Object { $_ -and $_ -gt 0 }
     if (-not $pids.Count) { return $false }
-    Write-Host "  restarting $Label on :$Port (PID $($pids -join ', ')) for current LAN IP..." -ForegroundColor Yellow
+    Write-Host "  restarting $Label on :$Port (PID $($pids -join ', '))..." -ForegroundColor Yellow
     foreach ($procId in $pids) {
         Stop-Process -Id $procId -Force -ErrorAction SilentlyContinue
     }
-    $deadline = (Get-Date).AddSeconds(15)
+    $deadline = (Get-Date).AddSeconds(20)
     while ((Get-Date) -lt $deadline -and (Test-PortListening $Port)) {
         Start-Sleep -Milliseconds 400
     }
@@ -129,6 +193,19 @@ function Wait-HttpReady {
     $deadline = (Get-Date).AddSeconds($TimeoutSec)
     while ((Get-Date) -lt $deadline) {
         try {
+            # Dev HTTPS uses a self-signed cert — skip validation for readiness only.
+            if ($Url -match '^https://') {
+                try {
+                    add-type @"
+using System.Net;
+using System.Security.Cryptography.X509Certificates;
+public class KodeDevCert { public static void Trust() {
+  ServicePointManager.ServerCertificateValidationCallback = delegate { return true; };
+}}
+"@
+                    [KodeDevCert]::Trust()
+                } catch { }
+            }
             $null = Invoke-WebRequest -Uri $Url -TimeoutSec 5 -UseBasicParsing
             Write-Host "  OK $Label" -ForegroundColor Green
             return $true
@@ -215,7 +292,7 @@ if (-not $SkipKeycloak) {
 }
 
 if (-not $SkipBackend) {
-    if ($scanHostChanged -and (Test-PortListening 4000)) {
+    if ($refreshBackend -and (Test-PortListening 4000)) {
         # Backend embeds SCAN_BASE_URL into qrCodeUrl — restart so phone links match this DHCP lease.
         [void](Stop-PortListeners 4000 'backend')
     } elseif (Test-PortListening 4000) {
@@ -254,38 +331,39 @@ if (-not $SkipBackend) {
 }
 
 if ($Frontend) {
-    if ($scanHostChanged -and (Test-PortListening 5173)) {
-        # Vite bakes VITE_SCAN_BASE_URL at boot — stale DHCP IPs make QRs open a shell with no API content.
+    if ($refreshFrontend -and (Test-PortListening 5173)) {
+        # Vite bakes VITE_SCAN_BASE_URL / HTTPS at boot — must match phone QR scheme+host.
         [void](Stop-PortListeners 5173 'frontend')
     } elseif (Test-PortListening 5173) {
         Write-Host 'Frontend already listening on :5173' -ForegroundColor Yellow
     }
     if (-not (Test-PortListening 5173)) {
-        Write-Host 'Starting merchant app on :5173...'
+        Write-Host "Starting merchant app on :5173 ($WebScheme)..."
         Start-DevWindow -Name 'frontend' -Title 'Kode Frontend' -WorkingDirectory $Root -Lines @(
-            "`$env:VITE_DEV_HTTPS = '$(if ($Https) { '1' } else { '0' })'"
-            "`$env:VITE_API_BASE_URL = 'http://$HostIp`:4000/api'"
+            "`$env:VITE_DEV_HTTPS = '$DevHttpsFlag'"
+            "`$env:VITE_API_BASE_URL = '$ApiBaseUrl'"
             "`$env:VITE_SCAN_BASE_URL = '$ScanBaseUrl'"
-            "`$env:VITE_WS_BASE_URL = 'ws://$HostIp`:4000'"
-            "`$env:VITE_KEYCLOAK_URL = 'http://localhost:8080'"
+            "`$env:VITE_WS_BASE_URL = '$WsBaseUrl'"
+            "`$env:VITE_KEYCLOAK_URL = '$KeycloakUrl'"
             'npm run dev -- --host 0.0.0.0 --port 5173'
         )
+        Wait-HttpReady -Url "$ScanBaseUrl/" -Label "Merchant :5173 ($WebScheme)" -TimeoutSec 90 | Out-Null
     }
 }
 
 if ($Admin) {
-    if ($scanHostChanged -and (Test-PortListening 5174)) {
+    if ($refreshAdmin -and (Test-PortListening 5174)) {
         [void](Stop-PortListeners 5174 'admin')
     } elseif (Test-PortListening 5174) {
         Write-Host 'Admin console already listening on :5174' -ForegroundColor Yellow
     }
     if (-not (Test-PortListening 5174)) {
-        Write-Host 'Starting admin console on :5174...'
+        Write-Host "Starting admin console on :5174 ($WebScheme)..."
         Start-DevWindow -Name 'admin' -Title 'Kode Admin' -WorkingDirectory $Root -Lines @(
-            "`$env:VITE_DEV_HTTPS = '$(if ($Https) { '1' } else { '0' })'"
-            "`$env:VITE_API_BASE_URL = 'http://$HostIp`:4000/api'"
-            "`$env:VITE_WS_BASE_URL = 'ws://$HostIp`:4000'"
-            "`$env:VITE_KEYCLOAK_URL = 'http://localhost:8080'"
+            "`$env:VITE_DEV_HTTPS = '$DevHttpsFlag'"
+            "`$env:VITE_API_BASE_URL = '$ApiBaseUrl'"
+            "`$env:VITE_WS_BASE_URL = '$WsBaseUrl'"
+            "`$env:VITE_KEYCLOAK_URL = '$KeycloakUrl'"
             "`$env:VITE_KEYCLOAK_REALM = 'scanny'"
             "`$env:VITE_KEYCLOAK_CLIENT_ID = 'scanny-admin'"
             'npm run dev:admin -- --host 0.0.0.0 --port 5174'
@@ -300,6 +378,8 @@ Write-Host '  Keycloak:   http://localhost:8080/admin  (admin / admin)'
 Write-Host "  Merchant:   ${WebScheme}://localhost:5173"
 Write-Host "  Admin UI:   ${WebScheme}://localhost:5174"
 Write-Host "  Phone URL:  $ScanBaseUrl"
+Write-Host ''
+Write-Host 'Scan tip: open the dashboard on the Phone URL (or localhost), then re-show/print QRs so they encode this host.' -ForegroundColor DarkGray
 if ($Https) {
     Write-Host ''
     Write-Host 'HTTPS uses a self-signed certificate: on the phone tap Advanced -> Proceed once.' -ForegroundColor Yellow
@@ -314,5 +394,5 @@ Write-Host '  Merchant app  (:5173): testuser / password'
 Write-Host '  Admin console (:5174): adminuser / Admin@2026!'
 Write-Host ''
 Write-Host 'Each service runs in its own PowerShell window. Close those windows to stop.'
-Write-Host 'Or run: .\stop-dev.ps1'
+Write-Host 'Or run: kode -Stop   /   .\stop-dev.ps1'
 Write-Host ''

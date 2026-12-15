@@ -2,7 +2,7 @@ import { Check } from 'lucide-react'
 import type { OrderStatus } from '../../api/types'
 import { OrderFeedbackForm } from '../OrderFeedbackForm'
 import { OrderStatusTracker } from '../OrderStatusTracker'
-import { currency, usdEquiv } from '../utils'
+import { currency } from '../utils'
 
 export function DoneStep({
   businessName,
@@ -42,7 +42,7 @@ export function DoneStep({
         {businessName} has your paid order
         {orderId ? ` (${orderId})` : ''}.
       </p>
-      <p className="cm-done-total">{currency(total)}{usdEquiv(total) ? <span className="cm-usd">{usdEquiv(total)}</span> : null}</p>
+      <p className="cm-done-total">{currency(total)}</p>
 
       <OrderStatusTracker status={orderStatus} loading={trackingLoading} />
       {trackingError ? <div className="cm-error cm-order-track-error">{trackingError}</div> : null}

@@ -20,7 +20,7 @@ export default function UsersPage() {
   const { data, loading, error } = useUsers()
   const users = data?.users ?? []
   const summary = data?.summary
-  const pagination = usePagination(users, { initialPageSize: 20 })
+  const pagination = usePagination(users, { initialPageSize: 10 })
 
   return (
     <>

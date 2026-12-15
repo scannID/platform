@@ -43,7 +43,7 @@ export function PropertyAnnouncementsSheet({
   onMarkAllRead: () => void
 }) {
   const pg = usePagination(broadcasts, {
-    initialPageSize: 20,
+    initialPageSize: 10,
     resetKey: broadcasts.length,
   })
 

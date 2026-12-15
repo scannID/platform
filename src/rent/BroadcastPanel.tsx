@@ -1,6 +1,8 @@
 import { type FormEvent, useCallback, useEffect, useState } from 'react'
 import { Megaphone, Send, Users, AlertCircle, CheckCircle2, Clock, X } from 'lucide-react'
 import { rentDashboardApi } from './api'
+import { PaginationBar } from '../components/PaginationBar'
+import { usePagination } from '../hooks/usePagination'
 import { CenteredDanceLoader } from './dashboard/opsShared'
 import type { PropertyBroadcast, BroadcastReceipt, RentUnit } from './types'
 import { btnPrimaryStyle, btnSecondaryStyle, fieldInputStyle, fieldLabelStyle } from './dashboard/styles'
@@ -91,6 +93,11 @@ export function BroadcastPanel({ propertyId, units }: { propertyId: string; unit
   useEffect(() => {
     void loadBroadcasts()
   }, [loadBroadcasts])
+
+  const broadcastsPg = usePagination(broadcasts, {
+    initialPageSize: 10,
+    resetKey: `${propertyId}|${broadcasts.length}`,
+  })
 
   async function handleSendBroadcast(e: FormEvent) {
     e.preventDefault()
@@ -401,8 +408,9 @@ export function BroadcastPanel({ propertyId, units }: { propertyId: string; unit
           </button>
         </div>
       ) : (
+        <>
         <div style={{ display: 'grid', gap: 10 }}>
-          {broadcasts.map((b) => (
+          {broadcastsPg.pageItems.map((b) => (
             <div
               key={b.id}
               style={{
@@ -444,6 +452,8 @@ export function BroadcastPanel({ propertyId, units }: { propertyId: string; unit
             </div>
           ))}
         </div>
+        <PaginationBar pagination={broadcastsPg} hideWhenEmpty={false} />
+        </>
       )}
     </div>
   )

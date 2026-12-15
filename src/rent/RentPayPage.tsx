@@ -200,8 +200,12 @@ export default function RentPayPage({ token }: { token: string }) {
     };
   }, [token, tab]);
 
-  // Unread broadcasts for inbox badge / list (pay token must resolve to a tenant)
+  // Unread broadcasts for inbox badge / list (tenant pay tokens only)
   useEffect(() => {
+    if (!ctx?.tenantId) {
+      setInboxBroadcasts([]);
+      return;
+    }
     let cancelled = false;
     const refresh = () => {
       if (cancelled || document.hidden) return;
@@ -226,7 +230,7 @@ export default function RentPayPage({ token }: { token: string }) {
       window.clearInterval(id);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [token, tab]);
+  }, [token, tab, ctx?.tenantId]);
 
   // ── Poll payment ─────────────────────────────────────────────────────────
   useEffect(() => {

@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { resizeImageFile } from '@/lib/resizeImage'
 
-const SEARCH_PAGE_SIZE = 20
+const SEARCH_PAGE_SIZE = 10
 const MAX_GALLERY = 8
 
 /**

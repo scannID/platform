@@ -57,7 +57,7 @@ export default function CommunicationsPage() {
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [revokeId, setRevokeId] = useState<string | null>(null)
 
-  const historyPagination = usePagination(broadcasts, { initialPageSize: 20 })
+  const historyPagination = usePagination(broadcasts, { initialPageSize: 10 })
 
   const publishedCount = useMemo(
     () => broadcasts.filter((b) => b.status === 'PUBLISHED').length,

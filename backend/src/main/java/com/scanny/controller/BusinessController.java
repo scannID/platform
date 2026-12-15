@@ -173,7 +173,7 @@ public class BusinessController {
             );
         }
         int safePage = page != null ? page : 1;
-        int safeSize = size != null ? size : 20;
+        int safeSize = size != null ? size : 10;
         OrdersPageResponse response = orderService.listOrdersPaged(
                 businessId, safePage, safeSize, search, status, paymentStatus
         );

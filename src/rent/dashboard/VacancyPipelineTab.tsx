@@ -1,6 +1,8 @@
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react'
 import { Home, PauseCircle, Plus } from 'lucide-react'
 import { rentDashboardApi } from '../api'
+import { PaginationBar } from '../../components/PaginationBar'
+import { usePagination } from '../../hooks/usePagination'
 import { CenteredDanceLoader } from './opsShared'
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table'
 import type { PropertyDashboard, ViewingLead } from '../types'
@@ -83,6 +85,10 @@ export function VacancyPipelineTab({ dashboards }: { dashboards: PropertyDashboa
 
   const counts = STATUSES.map((s) => ({ ...s, n: leads.filter((l) => l.status === s.key).length }))
   const visible = statusFilter ? leads.filter((l) => l.status === statusFilter) : leads
+  const pg = usePagination(visible, {
+    initialPageSize: 10,
+    resetKey: `${propertyId}|${statusFilter}`,
+  })
 
   function openForm() {
     setFProperty(propertyId || properties[0]?.id || '')
@@ -221,7 +227,7 @@ export function VacancyPipelineTab({ dashboards }: { dashboards: PropertyDashboa
               </TableRow>
             </TableHeader>
             <TableBody>
-              {visible.map((l) => (
+              {pg.pageItems.map((l) => (
                 <TableRow key={l.id} className="border-b border-border hover:bg-muted/40">
                   <TableCell className="pl-5 py-2.5">
                     <p className="text-sm font-medium text-foreground">{l.name || l.phone}</p>
@@ -244,6 +250,7 @@ export function VacancyPipelineTab({ dashboards }: { dashboards: PropertyDashboa
               ))}
             </TableBody>
           </Table>
+          <PaginationBar pagination={pg} hideWhenEmpty={false} />
         </div>
       )}
 

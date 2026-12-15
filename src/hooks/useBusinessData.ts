@@ -30,6 +30,7 @@ function normalizeBusiness(business: Business): Business {
     ...business,
     type: normalizeBusinessType(business.type),
     items: business.items ?? [],
+    categories: business.categories ?? [],
   }
 }
 
@@ -245,6 +246,12 @@ export function useBusinessData() {
     )
   }, [])
 
+  const updateLocalCategories = useCallback((businessId: string, categories: string[]) => {
+    setBusinesses((current) =>
+      current.map((b) => (b.id === businessId ? { ...b, categories } : b)),
+    )
+  }, [])
+
   const logoutStaff = useCallback(() => {
     clearStaffSession()
     setStaffMode(false)
@@ -281,6 +288,7 @@ export function useBusinessData() {
     setOrders,
     setBusinesses,
     updateLocalItems,
+    updateLocalCategories,
     logoutStaff,
   }
 }

@@ -621,7 +621,7 @@ function AdminNotificationsPanel({
   error: string | null
   onMarkAllRead: () => void
 }) {
-  const pagination = usePagination(notifications, { initialPageSize: 20 })
+  const pagination = usePagination(notifications, { initialPageSize: 10 })
 
   return (
     <div>

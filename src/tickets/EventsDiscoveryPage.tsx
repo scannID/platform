@@ -1,4 +1,4 @@
-﻿import { useEffect, useRef, useState } from 'react'
+﻿import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Calendar,
   ChevronLeft,
@@ -10,7 +10,9 @@ import {
 
 import { loadCreatedEvents, type LocalCreatedEvent } from './createdEventsLocal'
 import { EVENT_CATEGORIES } from '../EventTicket'
+import { PaginationBar } from '../components/PaginationBar'
 import { usePageMeta } from '../hooks/usePageMeta'
+import { usePagination } from '../hooks/usePagination'
 
 /* =====================================================================
    Events Discovery Page
@@ -464,7 +466,6 @@ export default function EventsDiscoveryPage() {
 
   const [query, setQuery] = useState('')
   const [activeCategory, setActiveCategory] = useState<string>(ALL_TAB)
-  const [showAllExplore, setShowAllExplore] = useState(false)
 
   useEffect(() => {
     const refresh = () => setEvents(loadCreatedEvents())
@@ -475,9 +476,6 @@ export default function EventsDiscoveryPage() {
       window.removeEventListener('kodte-created-events', refresh)
     }
   }, [])
-
-  // Reset to page 1 when category changes
-  useEffect(() => { setShowAllExplore(false) }, [activeCategory])
 
   const q = query.trim().toLowerCase()
 
@@ -503,10 +501,11 @@ export default function EventsDiscoveryPage() {
   const listEvents = categoryFiltered.slice(0, 2)
 
   // Explore grid shows everything beyond the top 2
-  const EXPLORE_PAGE = 8
-  const exploreAll = categoryFiltered.slice(2)
-  const exploreEvents = showAllExplore ? exploreAll : exploreAll.slice(0, EXPLORE_PAGE)
-  const hasMoreExplore = exploreAll.length > EXPLORE_PAGE
+  const exploreAll = useMemo(() => categoryFiltered.slice(2), [categoryFiltered])
+  const explorePg = usePagination(exploreAll, {
+    initialPageSize: 10,
+    resetKey: `${activeCategory}:${q}`,
+  })
 
   // Recently viewed tickets from localStorage (saved by TicketViewPage)
   const recentTickets = loadRecentTickets()
@@ -748,15 +747,6 @@ export default function EventsDiscoveryPage() {
             </p>
           </div>
 
-          {(hasMoreExplore || showAllExplore) && (
-            <button
-              type="button"
-              className="btn btn-light"
-              onClick={() => setShowAllExplore(v => !v)}
-            >
-              {showAllExplore ? 'Show Less ↑' : 'See More Events →'}
-            </button>
-          )}
         </div>
 
         <div className="filter-row">
@@ -779,12 +769,12 @@ export default function EventsDiscoveryPage() {
         </div>
 
         <div className="explore-grid">
-          {exploreEvents.length === 0 ? (
+          {exploreAll.length === 0 ? (
             <div className="explore-empty">
               Create more events to fill this section.
             </div>
           ) : (
-            exploreEvents.map((ev, i) => {
+            explorePg.pageItems.map((ev, i) => {
               const dm = dayMonth(ev.eventDate)
 
               const timeLabel =
@@ -801,7 +791,7 @@ export default function EventsDiscoveryPage() {
                     className="grid-thumb"
                     style={{
                       background:
-                        gradientFor(i + 4),
+                        gradientFor((explorePg.page - 1) * explorePg.pageSize + i + 4),
                     }}
                   >
                     {ev.formSnapshot
@@ -875,6 +865,9 @@ export default function EventsDiscoveryPage() {
             })
           )}
         </div>
+        {exploreAll.length > 0 ? (
+          <PaginationBar pagination={explorePg} hideWhenEmpty={false} />
+        ) : null}
       </div>
 
 

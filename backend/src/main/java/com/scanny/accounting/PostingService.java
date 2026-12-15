@@ -158,14 +158,15 @@ public class PostingService {
                         + " / " + event.eventType()));
 
         // ── 3. Resolve period ──────────────────────────────────────────────────
+        // H2 has no Postgres auto-create trigger, and months roll over without
+        // anyone closing the prior period — ensure the current OPEN period exists.
         String resolvedPeriodLabel = currentPeriodLabel();
-        AccountingPeriod period = periodRepo.findByPeriodLabel(resolvedPeriodLabel)
-                .orElseThrow(() -> new PostingException(
-                        "Accounting period " + resolvedPeriodLabel + " not found. "
-                        + "The auto-create trigger may not have fired yet."));
+        AccountingPeriod period = ensureOpenPeriod(resolvedPeriodLabel);
         final String periodLabel;
         if ("CLOSED".equals(period.getStatus())) {
-            periodLabel = nextOpenPeriodLabel();
+            YearMonth next = YearMonth.parse(resolvedPeriodLabel, DateTimeFormatter.ofPattern("yyyy-MM"))
+                    .plusMonths(1);
+            periodLabel = ensureOpenPeriod(next.format(DateTimeFormatter.ofPattern("yyyy-MM"))).getPeriodLabel();
             log.warn("[Accounting] Period {} is CLOSED; routing to {}", period.getPeriodLabel(), periodLabel);
         } else {
             periodLabel = resolvedPeriodLabel;
@@ -293,12 +294,30 @@ public class PostingService {
         return YearMonth.now().format(DateTimeFormatter.ofPattern("yyyy-MM"));
     }
 
-    private String nextOpenPeriodLabel() {
-        List<AccountingPeriod> open = periodRepo.findOpenPeriods();
-        if (open.isEmpty()) {
-            throw new PostingException("No open accounting period found.");
+    /**
+     * Returns the period for {@code label}, creating an OPEN row when missing.
+     * Idempotent under concurrent first-posts (unique period_label).
+     */
+    private AccountingPeriod ensureOpenPeriod(String label) {
+        Optional<AccountingPeriod> existing = periodRepo.findByPeriodLabel(label);
+        if (existing.isPresent()) {
+            return existing.get();
         }
-        return open.get(0).getPeriodLabel();
+        YearMonth ym = YearMonth.parse(label, DateTimeFormatter.ofPattern("yyyy-MM"));
+        AccountingPeriod created = new AccountingPeriod();
+        created.setPeriodLabel(label);
+        created.setStatus("OPEN");
+        created.setOpensAt(ym.atDay(1));
+        created.setClosesAt(ym.atEndOfMonth());
+        try {
+            AccountingPeriod saved = periodRepo.save(created);
+            log.info("[Accounting] Auto-created OPEN period {}", label);
+            return saved;
+        } catch (RuntimeException race) {
+            return periodRepo.findByPeriodLabel(label)
+                    .orElseThrow(() -> new PostingException(
+                            "Accounting period " + label + " not found after create race: " + race.getMessage()));
+        }
     }
 
     /** Acquires a transaction-scoped advisory lock in PostgreSQL.

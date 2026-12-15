@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { AlertTriangle, CheckCircle2, Megaphone } from 'lucide-react'
 import { rentDashboardApi } from '../api'
+import { PaginationBar } from '../../components/PaginationBar'
+import { usePagination } from '../../hooks/usePagination'
 import { CenteredDanceLoader } from './opsShared'
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table'
 import type { CollectionItem } from '../types'
@@ -46,6 +48,11 @@ export function CollectionsTab({
   }, [propertyId])
 
   useEffect(() => { void load() }, [load])
+
+  const pg = usePagination(items, {
+    initialPageSize: 10,
+    resetKey: propertyId ? `${propertyId}|${items.length}` : items.length,
+  })
 
   async function markContacted() {
     if (!touching) return
@@ -133,7 +140,7 @@ export function CollectionsTab({
               </TableRow>
             </TableHeader>
             <TableBody>
-              {items.map((i) => (
+              {pg.pageItems.map((i) => (
                 <TableRow key={i.chargeId} className="border-b border-border hover:bg-muted/40">
                   <TableCell className="pl-5 py-2.5">
                     <p className="text-sm font-medium text-foreground">{i.tenantName}</p>
@@ -170,6 +177,7 @@ export function CollectionsTab({
               ))}
             </TableBody>
           </Table>
+          <PaginationBar pagination={pg} hideWhenEmpty={false} />
         </div>
       )}
 

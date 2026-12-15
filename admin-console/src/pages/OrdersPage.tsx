@@ -33,7 +33,7 @@ export default function OrdersPage() {
   const [totalItems, setTotalItems] = useState(0)
   const pagination = useServerPagination({
     totalItems,
-    initialPageSize: 20,
+    initialPageSize: 10,
     resetKey: q,
   })
   const { orders, summary, pagination: apiPagination, loading, error } = useOrders({

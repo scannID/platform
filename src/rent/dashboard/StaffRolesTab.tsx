@@ -23,6 +23,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
+import { PaginationBar } from '../../components/PaginationBar'
+import { usePagination } from '../../hooks/usePagination'
 import { rentDashboardApi } from '../api'
 import type { PropertyAccessEntry } from '../types'
 import { CenteredDanceLoader, EmptyState, errMsg, PageHeader, PropertySelect, type PropertyOption } from './opsShared'
@@ -194,6 +196,11 @@ export function StaffRolesTab({
     void load()
   }, [load])
 
+  const accessPg = usePagination(accessList, {
+    initialPageSize: 10,
+    resetKey: propertyId ? `${propertyId}|${accessList.length}` : accessList.length,
+  })
+
   function openInvite() {
     setInviteEmail('')
     setInviteName('')
@@ -354,7 +361,7 @@ export function StaffRolesTab({
                     </td>
                   </tr>
                 )}
-                {accessList.map((entry) => {
+                {accessPg.pageItems.map((entry) => {
                   const isExpanded = expandedId === entry.accountId
                   const perms = effectivePerms(entry)
                   return (
@@ -457,6 +464,7 @@ export function StaffRolesTab({
               </tbody>
             </table>
           </div>
+          <PaginationBar pagination={accessPg} hideWhenEmpty={false} />
         </div>
       )}
 

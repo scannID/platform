@@ -69,7 +69,7 @@ export default function MerchantsPage() {
   const [totalItems, setTotalItems] = useState(0)
   const pagination = useServerPagination({
     totalItems,
-    initialPageSize: 20,
+    initialPageSize: 10,
     resetKey: query,
   })
   const { merchants, summary, pagination: apiPagination, loading, error, refresh } = useMerchants({

@@ -27,6 +27,8 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet'
+import { PaginationBar } from './PaginationBar'
+import { usePagination } from '../hooks/usePagination'
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 
@@ -425,6 +427,10 @@ export function AnnouncementsPanel({
   const [formInitial, setFormInitial] = useState<FormState>(BLANK)
   const [saving, setSaving] = useState(false)
   const [deletingId, setDeletingId] = useState<string | null>(null)
+  const announcementsPagination = usePagination(announcements, {
+    initialPageSize: 10,
+    resetKey: businessId,
+  })
 
   useEffect(() => {
     if (!open) return
@@ -585,7 +591,7 @@ export function AnnouncementsPanel({
             </div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {announcements.map((a) => {
+              {announcementsPagination.pageItems.map((a) => {
                 const live = isActive(a)
                 const isDeleting = deletingId === a.id
                 return (
@@ -670,6 +676,7 @@ export function AnnouncementsPanel({
                   </div>
                 )
               })}
+              <PaginationBar pagination={announcementsPagination} hideWhenEmpty={false} />
             </div>
           )}
         </div>

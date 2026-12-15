@@ -527,8 +527,41 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
     return a.daysLeft - b.daysLeft
   })
 
-  const tenantPg = usePagination(tenantRows, { initialPageSize: 20, resetKey: tabDashboards.length })
-  const rentPg = usePagination(rentRows, { initialPageSize: 20, resetKey: tabDashboards.length })
+  const tenantPg = usePagination(tenantRows, { initialPageSize: 10, resetKey: tabDashboards.length })
+  const rentPg = usePagination(rentRows, { initialPageSize: 10, resetKey: tabDashboards.length })
+
+  const overdueQueueItems = tabDashboards.flatMap((pd) =>
+    pd.units
+      .filter(
+        (r) =>
+          r.currentCharge &&
+          (r.currentCharge.status === 'OVERDUE' || r.currentCharge.status === 'UNPAID') &&
+          r.unit.activeTenant,
+      )
+      .map((r) => ({
+        ...r,
+        propId: pd.property.id,
+        propName: pd.property.name,
+        propCur: pd.property.currency,
+      })),
+  )
+  const leaseExpiryQueueItems = tabDashboards.flatMap((pd) =>
+    pd.units
+      .filter((r) => {
+        const t = r.unit.activeTenant
+        if (!t || !t.leaseEnd) return false
+        const dleft = daysUntil(t.leaseEnd)
+        return dleft != null && dleft >= 0 && dleft <= 60
+      })
+      .map((r) => ({
+        ...r,
+        propId: pd.property.id,
+        propName: pd.property.name,
+        propCur: pd.property.currency,
+      })),
+  )
+  const overdueQueuePg = usePagination(overdueQueueItems, { initialPageSize: 10, resetKey: tabDashboards.length })
+  const leaseExpiryQueuePg = usePagination(leaseExpiryQueueItems, { initialPageSize: 10, resetKey: tabDashboards.length })
 
   const propertyOptions = (portfolio.length > 0
     ? portfolio.map((p) => ({ id: p.propertyId, name: p.propertyName }))
@@ -818,11 +851,6 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
     }
 
     if (viewAllDispatch) {
-      const allD = allDashboards.length > 0 ? allDashboards : (dashboard ? [dashboard] : [])
-      const overdueItems = allD.flatMap((pd) =>
-        pd.units.filter((r) => r.currentCharge && (r.currentCharge.status === 'OVERDUE' || r.currentCharge.status === 'UNPAID') && r.unit.activeTenant)
-          .map((r) => ({ ...r, propId: pd.property.id, propName: pd.property.name, propCur: pd.property.currency }))
-      )
       return (
         <div>
           <button type="button" onClick={() => setViewAllDispatch(false)} className="scanny-back" style={{ marginBottom: 16 }}>
@@ -833,16 +861,17 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
               <AlertTriangle size={22} color="oklch(0.55 0.18 30)" />
               <h1 style={{ margin: 0, fontSize: 22, fontWeight: 800 }}>Urgent Dispatch Queue</h1>
             </div>
-            <p style={{ margin: 0, fontSize: 13, color: 'var(--muted-foreground)' }}>{overdueItems.length} overdue payments requiring attention</p>
+            <p style={{ margin: 0, fontSize: 13, color: 'var(--muted-foreground)' }}>{overdueQueueItems.length} overdue payments requiring attention</p>
           </div>
-          {overdueItems.length === 0 ? (
+          {overdueQueueItems.length === 0 ? (
             <div style={{ padding: '60px 20px', textAlign: 'center', border: '1px solid var(--border)', borderRadius: 12, background: 'var(--card)' }}>
               <CheckCircle2 size={48} style={{ color: 'var(--primary)', marginBottom: 16 }} />
               <p style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>All clear — no action needed!</p>
             </div>
           ) : (
+            <>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              {overdueItems.map((row) => (
+              {overdueQueuePg.pageItems.map((row) => (
                 <div key={`ov-${row.unit.id}`} style={{ padding: '20px 24px', border: '1px solid var(--border)', borderRadius: 12, background: 'var(--card)' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
                     <span style={{ width: 10, height: 10, borderRadius: '50%', background: '#dc2626', flexShrink: 0 }} />
@@ -888,19 +917,14 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
                 </div>
               ))}
             </div>
+            <PaginationBar pagination={overdueQueuePg} hideWhenEmpty={false} />
+            </>
           )}
         </div>
       )
     }
 
     if (viewAllLeases) {
-      const allD = allDashboards.length > 0 ? allDashboards : (dashboard ? [dashboard] : [])
-      const leaseExpiryItems = allD.flatMap((pd) =>
-        pd.units.filter((r) => {
-          const t = r.unit.activeTenant; if (!t || !t.leaseEnd) return false
-          const days = daysUntil(t.leaseEnd); return days != null && days >= 0 && days <= 60
-        }).map((r) => ({ ...r, propId: pd.property.id, propName: pd.property.name, propCur: pd.property.currency }))
-      )
       return (
         <div>
           <button type="button" onClick={() => setViewAllLeases(false)} className="scanny-back" style={{ marginBottom: 16 }}>
@@ -912,17 +936,18 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
               <h1 style={{ margin: 0, fontSize: 22, fontWeight: 800 }}>Lease Expiration Pipeline</h1>
             </div>
             <p style={{ margin: 0, fontSize: 13, color: 'var(--muted-foreground)' }}>
-              {leaseExpiryItems.length} leases expiring in the next 60 days
+              {leaseExpiryQueueItems.length} leases expiring in the next 60 days
             </p>
           </div>
-          {leaseExpiryItems.length === 0 ? (
+          {leaseExpiryQueueItems.length === 0 ? (
             <div style={{ padding: '60px 20px', textAlign: 'center', border: '1px solid var(--border)', borderRadius: 12, background: 'var(--card)' }}>
               <CheckCircle2 size={48} style={{ color: 'var(--primary)', marginBottom: 16 }} />
               <p style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>No leases expiring soon</p>
             </div>
           ) : (
+            <>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              {leaseExpiryItems.map((row) => {
+              {leaseExpiryQueuePg.pageItems.map((row) => {
                 const days = daysUntil(row.unit.activeTenant!.leaseEnd)!
                 const isUrgent = days <= 14
                 return (
@@ -954,6 +979,8 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
                 )
               })}
             </div>
+            <PaginationBar pagination={leaseExpiryQueuePg} hideWhenEmpty={false} />
+            </>
           )}
         </div>
       )
@@ -1257,7 +1284,7 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
           <PagedList
             key={propDash.property.id}
             items={allUnits}
-            initialPageSize={20}
+            initialPageSize={10}
             resetKey={`${propDash.property.id}:${allUnits.length}:${matrixFilter}:${matrixSearch}`}
           >
             {(pageItems, pagination) => (
@@ -1890,19 +1917,19 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
 
               {/* Body */}
               <div style={{ flex: 1, overflowY: 'auto', padding: '20px 24px' }}>
-                <div style={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 12, overflow: 'hidden' }}>
+                <div style={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 12 }}>
                   <PagedList
                     items={allUnits}
-                    initialPageSize={20}
+                    initialPageSize={10}
                     resetKey={`${propDash.property.id}:${allUnits.length}:${matrixFilter}:${matrixSearch}`}
                   >
                     {(pageItems, pagination) => (
-                      <>
+                      <div className="matrix-property-group">
                         <div style={{ padding: '16px 20px' }}>
                           {renderUnitTiles(propDash, pageItems, true)}
                         </div>
                         <PagedListBar pagination={pagination} />
-                      </>
+                      </div>
                     )}
                   </PagedList>
                   {renderSelectedFooter()}
@@ -1988,7 +2015,7 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
                 {(() => {
                   const filteredProps = allD.filter((pd) => filterMatrixUnits(pd).length > 0)
                   return (
-                    <div style={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 12, overflow: 'hidden' }}>
+                    <div style={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 12 }}>
                       <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 6 }}>
                         <Building2 size={14} color="var(--muted-foreground)" />
                         <span style={{ fontSize: 13, fontWeight: 700 }}>Properties</span>
@@ -1998,11 +2025,11 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
                       </div>
                       <PagedList
                         items={filteredProps}
-                        initialPageSize={20}
+                        initialPageSize={10}
                         resetKey={`${filteredProps.length}:${matrixFilter}:${matrixSearch}`}
                       >
                         {(pageProperties, pagination) => (
-                          <>
+                          <div className="matrix-property-group">
                             <div style={{ overflowX: 'auto' }}>
                               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
                                 <thead>
@@ -2044,14 +2071,14 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
                               </table>
                             </div>
                             <PagedListBar pagination={pagination} />
-                          </>
+                          </div>
                         )}
                       </PagedList>
                     </div>
                   )
                 })()}
-                {/* Unit matrix */}
-                <div style={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 12, overflow: 'hidden' }}>
+                {/* Unit matrix — overflow visible so sticky PaginationBar is not clipped */}
+                <div style={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 12 }}>
                   {renderMatrixGroups(true, true)}
                   {renderSelectedFooter()}
                 </div>

@@ -148,11 +148,11 @@ export default function ReportsPage() {
   }, [ticketSearch, ticketStats])
 
   const ticketPagination = usePagination(filteredTicketStats, {
-    initialPageSize: 20,
+    initialPageSize: 10,
     resetKey: ticketSearch,
   })
   const monthly = revenue?.monthly ?? []
-  const monthlyPagination = usePagination(monthly, { initialPageSize: 20 })
+  const monthlyPagination = usePagination(monthly, { initialPageSize: 10 })
   const growth = revenue?.currentMonth.growth
 
   return (

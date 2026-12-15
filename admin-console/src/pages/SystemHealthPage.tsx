@@ -15,9 +15,9 @@ export default function SystemHealthPage() {
   const { data, loading, error } = useSystemHealth()
   const services = data?.services ?? []
   const overall = data?.overall
-  const servicesPagination = usePagination(services, { initialPageSize: 20 })
+  const servicesPagination = usePagination(services, { initialPageSize: 10 })
   const incidents = services.filter((s) => s.status !== 'operational')
-  const incidentsPagination = usePagination(incidents, { initialPageSize: 20 })
+  const incidentsPagination = usePagination(incidents, { initialPageSize: 10 })
 
   return (
     <>

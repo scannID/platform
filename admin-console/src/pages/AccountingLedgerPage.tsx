@@ -202,7 +202,7 @@ export default function AccountingLedgerPage() {
       setEntriesLoading(true)
       const ent = await accountingApi.getEntries({
         page: Math.max(0, entriesPage - 1),
-        size: 20,
+        size: 10,
         module: moduleFilter === 'ALL' ? undefined : moduleFilter,
         period: periodFilter === 'ALL' ? undefined : periodFilter,
       })
@@ -908,17 +908,17 @@ export default function AccountingLedgerPage() {
             </div>
           )}
 
-          {entriesTotal > 20 && !entriesLoading && (
+          {entriesTotal > 10 && !entriesLoading && (
             <div style={{ marginTop: 16 }}>
               <PaginationBar
                 pagination={{
                   page: entriesPage,
-                  pageSize: 20,
-                  totalPages: Math.ceil(entriesTotal / 20),
+                  pageSize: 10,
+                  totalPages: Math.ceil(entriesTotal / 10),
                   totalItems: entriesTotal,
-                  firstItem: entriesTotal === 0 ? 0 : (entriesPage - 1) * 20 + 1,
-                  lastItem: Math.min(entriesPage * 20, entriesTotal),
-                  pageSizeOptions: [20] as const,
+                  firstItem: entriesTotal === 0 ? 0 : (entriesPage - 1) * 10 + 1,
+                  lastItem: Math.min(entriesPage * 10, entriesTotal),
+                  pageSizeOptions: [10] as const,
                   setPage: setEntriesPage,
                   setPageSize: () => {},
                 }}

@@ -90,19 +90,19 @@ export const merchantsApi = {
     )
   },
 
-  orders: async (merchantId: string, page = 1, limit = 20): Promise<MerchantOrdersResponse> => {
+  orders: async (merchantId: string, page = 1, limit = 10): Promise<MerchantOrdersResponse> => {
     return api.get<MerchantOrdersResponse>(
       `/admin/merchants/${merchantId}/orders?page=${page}&limit=${limit}`
     )
   },
 
-  payments: async (merchantId: string, page = 1, limit = 20): Promise<MerchantPaymentsResponse> => {
+  payments: async (merchantId: string, page = 1, limit = 10): Promise<MerchantPaymentsResponse> => {
     return api.get<MerchantPaymentsResponse>(
       `/admin/merchants/${merchantId}/payments?page=${page}&limit=${limit}`
     )
   },
 
-  scans: async (merchantId: string, page = 1, limit = 20): Promise<MerchantScansResponse> => {
+  scans: async (merchantId: string, page = 1, limit = 10): Promise<MerchantScansResponse> => {
     return api.get<MerchantScansResponse>(
       `/admin/merchants/${merchantId}/scans?page=${page}&limit=${limit}`
     )
@@ -215,7 +215,7 @@ export const auditApi = {
   list: async (params?: { page?: number; limit?: number }): Promise<AuditListResponse> => {
     const query = new URLSearchParams()
     query.set('page', String(params?.page ?? 1))
-    query.set('limit', String(params?.limit ?? 20))
+    query.set('limit', String(params?.limit ?? 10))
     return api.get<AuditListResponse>(`/admin/audit?${query.toString()}`)
   },
 }

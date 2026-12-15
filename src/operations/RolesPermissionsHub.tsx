@@ -34,6 +34,8 @@ import {
   type PermissionId,
   type RoleDefinition,
 } from './roleCatalog'
+import { PaginationBar } from '../components/PaginationBar'
+import { usePagination } from '../hooks/usePagination'
 
 type HubView = 'roles' | 'staff'
 
@@ -88,6 +90,11 @@ export function RolesPermissionsHub({ businessId }: { businessId: string }) {
       ].some((value) => value.toLowerCase().includes(query)),
     )
   }, [staff, staffSearchQuery])
+
+  const staffPagination = usePagination(filteredStaff, {
+    initialPageSize: 10,
+    resetKey: staffSearchQuery,
+  })
 
   const accessLevels = useMemo((): RoleDefinition[] => {
     return ACCESS_LEVELS.map((level) => ({
@@ -264,7 +271,7 @@ export function RolesPermissionsHub({ businessId }: { businessId: string }) {
                       : 'No staff match your search.'}
                   </div>
                 ) : (
-                  filteredStaff.map((member) => (
+                  staffPagination.pageItems.map((member) => (
                     <div key={member.id} className="roles-staff-row">
                       <div className="roles-staff-identity">
                         <div className="roles-avatar">{getInitials(member.displayName)}</div>
@@ -315,6 +322,7 @@ export function RolesPermissionsHub({ businessId }: { businessId: string }) {
                   ))
                 )}
               </div>
+              <PaginationBar pagination={staffPagination} hideWhenEmpty={false} />
             </div>
           </div>
         </section>

@@ -209,15 +209,19 @@ class RentOpsIntegrationTest {
         var req = maintenanceService.submitMaintenanceRequest(unit.get("qrToken").asText(),
                 new RentDtos.SubmitMaintenanceRequest("Leaking tap", "Kitchen", "Tina", "0700111222", null));
         JsonNode m = ok(call(patch(BASE + "/properties/" + pid + "/maintenance/" + req.id()), java.util.Map.of(
-                "status", "IN_PROGRESS", "priority", "high", "assigneeName", "Fixit Bob", "boardOrder", 3)), 200);
+                "status", "IN_PROGRESS", "priority", "high",
+                "assigneeName", "Fixit Bob", "assigneePhone", "0700999888", "boardOrder", 3)), 200);
         assertEquals("IN_PROGRESS", m.get("status").asText());
         assertEquals("HIGH", m.get("priority").asText());
         assertEquals("Fixit Bob", m.get("assigneeName").asText());
+        assertEquals("0700999888", m.get("assigneePhone").asText());
         assertEquals(3, m.get("boardOrder").asInt());
         JsonNode legacy = ok(call(post(BASE + "/properties/" + pid + "/maintenance/" + req.id() + "/status"),
-                java.util.Map.of("status", "RESOLVED", "assigneeName", "Fixit Bob Jr")), 200);
+                java.util.Map.of("status", "RESOLVED",
+                        "assigneeName", "Fixit Bob Jr", "assigneePhone", "0700888777")), 200);
         assertEquals("RESOLVED", legacy.get("status").asText());
         assertEquals("Fixit Bob Jr", legacy.get("assigneeName").asText());
+        assertEquals("0700888777", legacy.get("assigneePhone").asText());
 
         // lease lifecycle: notice → renew → terminate
         JsonNode noticed = ok(call(post(BASE + "/properties/" + pid + "/leases/" + leaseId + "/give-notice"),

@@ -6,8 +6,10 @@
 
 .admin-shell {
   display: flex;
-  height: 100svh;
-  min-height: 100svh;
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 0;
+  height: 100%;
   overflow: hidden;
   background: var(--background);
 }
@@ -366,14 +368,28 @@ form :where(input, select, textarea)[aria-invalid="true"] {
 }
 
 .admin-page {
-  flex: 1;
+  flex: 1 1 auto;
   min-height: 0;
+  height: 0; /* force flex child to bound height so overflow-y scrolls */
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 28px 32px 40px;
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 28px 32px 64px;
+  display: block; /* block flow scrolls reliably; avoid flex min-height traps */
+  /* Keep wheel / trackpad / touch scroll; hide the scrollbar chrome */
+  scrollbar-width: none; /* Firefox */
+  -ms-overflow-style: none; /* legacy Edge */
+}
+
+.admin-page::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none; /* Chrome / Safari / Edge */
+}
+
+.admin-page > * + * {
+  margin-top: 24px;
 }
 
 /* ── Metric cards ────────────────────────── */
@@ -400,10 +416,6 @@ form :where(input, select, textarea)[aria-invalid="true"] {
   border: 1px solid var(--border);
   border-radius: 10px;
   box-shadow: 0 1px 3px oklch(0 0 0 / 5%);
-}
-
-/* Hover lift for the two overview chart panels */
-.overview-panel {
 }
 
 .admin-metric-card .metric-label {
@@ -441,57 +453,6 @@ form :where(input, select, textarea)[aria-invalid="true"] {
 }
 .admin-metric-card .metric-delta.down {
   color: var(--destructive);
-}
-
-/* ── Metric card hover tooltip ───────────── */
-.amc-tooltip {
-  position: absolute;
-  inset: 0;
-  z-index: 10;
-  border-radius: 10px;
-  padding: 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  background: color-mix(in oklch, var(--card) 94%, var(--foreground) 6%);
-  backdrop-filter: blur(6px);
-  border: 1px solid var(--border);
-  box-shadow: 0 12px 32px oklch(0 0 0 / 14%);
-  overflow: hidden;
-}
-
-.amc-tooltip-title {
-  margin: 0 0 4px;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--muted-foreground);
-}
-
-.amc-tooltip-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 12px;
-}
-
-.amc-tooltip-row span {
-  color: var(--muted-foreground);
-  white-space: nowrap;
-}
-
-.amc-tooltip-row strong {
-  font-weight: 600;
-  color: var(--foreground);
-  font-variant-numeric: tabular-nums;
-}
-
-.amc-tooltip-divider {
-  height: 1px;
-  background: var(--border);
-  margin: 2px 0;
 }
 
 .admin-metric-card--detail {
@@ -892,8 +853,11 @@ form :where(input, select, textarea)[aria-invalid="true"] {
   }
 
   .admin-page {
-    padding: 16px 14px calc(24px + env(safe-area-inset-bottom));
-    gap: 16px;
+    padding: 16px 14px calc(48px + env(safe-area-inset-bottom));
+  }
+
+  .admin-page > * + * {
+    margin-top: 16px;
   }
 
   .admin-metric-grid,

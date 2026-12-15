@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useState, useCallback, useMemo } from 'react'
 import {
   Building2,
   Search,
@@ -20,6 +20,7 @@ import { Badge } from '@/components/ui/badge'
 import { toast } from 'sonner'
 import { InlineSpinner } from '../components/LoadingSpinner'
 import { PaginationBar } from '../components/PaginationBar'
+import { usePagination } from '../hooks/usePagination'
 import { useServerPagination } from '../hooks/useServerPagination'
 import { rentAdminApi } from '../api/services'
 import type { AdminPropertyRow, AdminPropertyDetail, AdminRentSummary } from '../api/types'
@@ -59,7 +60,11 @@ export default function RentPropertiesPage() {
   const [summaryLoading, setSummaryLoading] = useState(true)
   const [totalItems, setTotalItems] = useState(0)
 
-  const pagination = useServerPagination({ totalItems, initialPageSize: 25, resetKey: query })
+  const pagination = useServerPagination({ totalItems, initialPageSize: 10, resetKey: query })
+
+  type UnitTableRow =
+    | { kind: 'tenant'; tenant: AdminPropertyDetail['tenants'][number] }
+    | { kind: 'vacant'; index: number }
 
   const [properties, setProperties]     = useState<AdminPropertyRow[]>([])
   const [loading, setLoading]           = useState(true)
@@ -68,6 +73,17 @@ export default function RentPropertiesPage() {
   // ── Detail view (replaces list) ───────────────────────────────────────────
   const [selectedId, setSelectedId]     = useState<string | null>(null)
   const [detail, setDetail]             = useState<AdminPropertyDetail | null>(null)
+  const unitTableRows = useMemo<UnitTableRow[]>(() => {
+    if (!detail) return []
+    const tenantRows: UnitTableRow[] = detail.tenants.map((tenant) => ({ kind: 'tenant', tenant }))
+    const vacantCount = Math.max(0, detail.totalUnits - detail.tenants.length)
+    const vacantRows: UnitTableRow[] = Array.from({ length: vacantCount }, (_, index) => ({
+      kind: 'vacant',
+      index,
+    }))
+    return [...tenantRows, ...vacantRows]
+  }, [detail])
+  const unitsPg = usePagination(unitTableRows, { initialPageSize: 10, resetKey: selectedId ?? '' })
   const [detailLoading, setDetailLoading] = useState(false)
   const [detailTab, setDetailTab]       = useState<'units' | 'config' | 'info'>('units')
   const [refreshTrigger, setRefreshTrigger] = useState(0) // For manual refresh
@@ -270,64 +286,63 @@ export default function RentPropertiesPage() {
                           </tr>
                         </thead>
                         <tbody>
-                          {detail.tenants.length === 0 ? (
+                          {unitTableRows.length === 0 ? (
                             <tr>
                               <td colSpan={4} style={{ padding: '20px 16px', color: 'var(--muted-foreground)', fontSize: 13 }}>
                                 No active tenants.
                               </td>
                             </tr>
                           ) : (
-                            detail.tenants.map((t) => (
-                              <tr key={t.id} style={{ borderBottom: '1px solid var(--border)' }}>
-                                <td style={{ padding: '12px 16px', fontWeight: 700, color: 'var(--foreground)', verticalAlign: 'top' }}>
-                                  {t.unitNumber}
-                                </td>
-                                <td style={{ padding: '12px 16px', verticalAlign: 'top' }}>
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                                    <div style={{ width: 28, height: 28, borderRadius: '50%', background: 'var(--primary)', color: 'var(--primary-foreground)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 700, flexShrink: 0 }}>
-                                      {t.name.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase()}
-                                    </div>
-                                    <div>
-                                      <p style={{ margin: 0, fontSize: 13, fontWeight: 600, color: 'var(--foreground)' }}>{t.name}</p>
-                                      <p style={{ margin: '1px 0 0', fontSize: 11, color: 'var(--muted-foreground)' }}>
-                                        {t.phone}
-                                        {t.moveInDate ? ` · since ${fmtDate(t.moveInDate)}` : ''}
-                                      </p>
-                                      {t.leaseEnd && (
-                                        <p style={{ margin: '1px 0 0', fontSize: 10, color: 'var(--muted-foreground)' }}>
-                                          ends {t.leaseEnd.slice(0, 10)}
+                            unitsPg.pageItems.map((row) =>
+                              row.kind === 'tenant' ? (
+                                <tr key={row.tenant.id} style={{ borderBottom: '1px solid var(--border)' }}>
+                                  <td style={{ padding: '12px 16px', fontWeight: 700, color: 'var(--foreground)', verticalAlign: 'top' }}>
+                                    {row.tenant.unitNumber}
+                                  </td>
+                                  <td style={{ padding: '12px 16px', verticalAlign: 'top' }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                      <div style={{ width: 28, height: 28, borderRadius: '50%', background: 'var(--primary)', color: 'var(--primary-foreground)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 700, flexShrink: 0 }}>
+                                        {row.tenant.name.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase()}
+                                      </div>
+                                      <div>
+                                        <p style={{ margin: 0, fontSize: 13, fontWeight: 600, color: 'var(--foreground)' }}>{row.tenant.name}</p>
+                                        <p style={{ margin: '1px 0 0', fontSize: 11, color: 'var(--muted-foreground)' }}>
+                                          {row.tenant.phone}
+                                          {row.tenant.moveInDate ? ` · since ${fmtDate(row.tenant.moveInDate)}` : ''}
                                         </p>
-                                      )}
+                                        {row.tenant.leaseEnd && (
+                                          <p style={{ margin: '1px 0 0', fontSize: 10, color: 'var(--muted-foreground)' }}>
+                                            ends {row.tenant.leaseEnd.slice(0, 10)}
+                                          </p>
+                                        )}
+                                      </div>
                                     </div>
-                                  </div>
-                                </td>
-                                <td style={{ padding: '12px 16px', fontFamily: 'monospace', verticalAlign: 'top' }}>
-                                  {ugx(t.monthlyAmount)}
-                                </td>
-                                <td style={{ padding: '12px 16px', verticalAlign: 'top' }}>
-                                  <Badge variant="secondary" className="bg-emerald-50 text-emerald-700">Active</Badge>
-                                </td>
-                              </tr>
-                            ))
-                          )}
-                          {/* Vacant rows */}
-                          {detail.totalUnits > detail.tenants.length && (
-                            Array.from({ length: detail.totalUnits - detail.tenants.length }).map((_, i) => (
-                              <tr key={`vacant-${i}`} style={{ borderBottom: '1px solid var(--border)' }}>
-                                <td style={{ padding: '12px 16px', fontWeight: 700, color: 'var(--muted-foreground)' }}>—</td>
-                                <td style={{ padding: '12px 16px' }}>
-                                  <span style={{ fontSize: 13, color: 'var(--muted-foreground)', fontStyle: 'italic' }}>Vacant</span>
-                                </td>
-                                <td style={{ padding: '12px 16px' }}>—</td>
-                                <td style={{ padding: '12px 16px' }}>
-                                  <Badge variant="secondary">Vacant</Badge>
-                                </td>
-                              </tr>
-                            ))
+                                  </td>
+                                  <td style={{ padding: '12px 16px', fontFamily: 'monospace', verticalAlign: 'top' }}>
+                                    {ugx(row.tenant.monthlyAmount)}
+                                  </td>
+                                  <td style={{ padding: '12px 16px', verticalAlign: 'top' }}>
+                                    <Badge variant="secondary" className="bg-emerald-50 text-emerald-700">Active</Badge>
+                                  </td>
+                                </tr>
+                              ) : (
+                                <tr key={`vacant-${row.index}`} style={{ borderBottom: '1px solid var(--border)' }}>
+                                  <td style={{ padding: '12px 16px', fontWeight: 700, color: 'var(--muted-foreground)' }}>—</td>
+                                  <td style={{ padding: '12px 16px' }}>
+                                    <span style={{ fontSize: 13, color: 'var(--muted-foreground)', fontStyle: 'italic' }}>Vacant</span>
+                                  </td>
+                                  <td style={{ padding: '12px 16px' }}>—</td>
+                                  <td style={{ padding: '12px 16px' }}>
+                                    <Badge variant="secondary">Vacant</Badge>
+                                  </td>
+                                </tr>
+                              ),
+                            )
                           )}
                         </tbody>
                       </table>
                     </div>
+                    <PaginationBar pagination={unitsPg} hideWhenEmpty={false} />
                   </div>
                 </div>
 

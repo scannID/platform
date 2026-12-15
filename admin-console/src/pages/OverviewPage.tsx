@@ -32,7 +32,7 @@ function sparkSeries(series?: number[]): number[] {
 
 export default function OverviewPage() {
   const { metrics, topMerchants, loading, error } = useDashboard()
-  const merchantsPagination = usePagination(topMerchants, { initialPageSize: 20 })
+  const merchantsPagination = usePagination(topMerchants, { initialPageSize: 10 })
 
   // ── Users summary ────────────────────────────────────────────────────
   const [usersSummary, setUsersSummary] = useState<{
@@ -95,42 +95,67 @@ export default function OverviewPage() {
     city: string
     unitCount: number
     activeTenantCount: number
+    overdueCount: number
     occupancyRate: number
   }>>([])
   const [propertiesLoading, setPropertiesLoading] = useState(true)
+  const [propertiesError, setPropertiesError] = useState<string | null>(null)
 
   // ── Property sorting tabs ─────────────────────────────────────────────────
   type PropertySortBy = 'occupancy' | 'payment' | 'units'
-  const [propertySortBy, setPropertySortBy] = useState<PropertySortBy>('occupancy')
+  const [propertySortBy, setPropertySortBy] = useState<PropertySortBy>('units')
+  const propertySortRef = useRef(propertySortBy)
+  propertySortRef.current = propertySortBy
+  const propertiesInFlight = useRef(false)
 
-  useEffect(() => {
-    setPropertiesLoading(true)
-    rentAdminApi.listProperties({ limit: 5, sortBy: propertySortBy })
+  const loadProperties = useRef((silent = false) => {
+    if (propertiesInFlight.current && silent) return
+    propertiesInFlight.current = true
+    if (!silent) {
+      setPropertiesLoading(true)
+      setPropertiesError(null)
+    }
+    rentAdminApi.listProperties({ limit: 10, sortBy: propertySortRef.current })
       .then((response) => {
-        const props = response.properties.map((p) => ({
+        const rows = Array.isArray(response?.properties) ? response.properties : []
+        setTopProperties(rows.map((p) => ({
           id: p.id,
           name: p.name,
-          city: p.city,
-          unitCount: p.unitCount,
-          activeTenantCount: p.activeTenantCount,
+          city: p.city?.trim() ? p.city : '—',
+          unitCount: p.unitCount ?? 0,
+          activeTenantCount: p.activeTenantCount ?? 0,
+          overdueCount: p.overdueCount ?? 0,
           occupancyRate: p.unitCount > 0 ? (p.activeTenantCount / p.unitCount) * 100 : 0,
-        }))
-        setTopProperties(props)
+        })))
+        setPropertiesError(null)
       })
-      .catch(() => { /* non-fatal */ })
-      .finally(() => setPropertiesLoading(false))
+      .catch((err) => {
+        if (!silent) {
+          setTopProperties([])
+          setPropertiesError(err instanceof Error ? err.message : 'Failed to load properties')
+        }
+      })
+      .finally(() => {
+        propertiesInFlight.current = false
+        if (!silent) setPropertiesLoading(false)
+      })
+  })
+
+  useEffect(() => {
+    loadProperties.current(false)
   }, [propertySortBy])
 
-  const propertiesPagination = usePagination(topProperties, { initialPageSize: 20 })
+  const propertiesPagination = usePagination(topProperties, {
+    initialPageSize: 10,
+    resetKey: `${propertySortBy}|${topProperties.length}`,
+  })
 
   // ── Wire users + rent into the same realtime/poll cycle as dashboard ─
   useAdminMetricsRealtime(() => {
     loadUsers.current()
     loadRent.current()
+    loadProperties.current(true)
   })
-
-  // ── Hover tooltips on metric cards ───────────────────────────────────────
-  const [hoveredCard, setHoveredCard] = useState<'merchants' | 'users' | 'rent' | null>(null)
 
   // Generate user growth sparkline
   const userSparkline = usersSummary && usersSummary.total > 0
@@ -161,12 +186,7 @@ export default function OverviewPage() {
       <div className="admin-metric-grid cols-3">
 
         {/* ── Restaurants and Hotels ── */}
-        <div
-          className="admin-metric-card admin-metric-card--detail"
-          style={{ position: 'relative' }}
-          onMouseEnter={() => setHoveredCard('merchants')}
-          onMouseLeave={() => setHoveredCard(null)}
-        >
+        <div className="admin-metric-card admin-metric-card--detail">
           <div className="amc-header">
             <div className="amc-icon" style={{ background: 'oklch(0.95 0.03 250)', color: '#3b82f6' }}>
               <Store size={18} />
@@ -223,28 +243,10 @@ export default function OverviewPage() {
               />
             </div>
           </div>
-          {hoveredCard === 'merchants' && (
-            <div className="amc-tooltip">
-              <p className="amc-tooltip-title">Merchant Breakdown</p>
-              <div className="amc-tooltip-row"><span>Total</span><strong>{(metrics?.merchants.total ?? 0).toLocaleString()}</strong></div>
-              <div className="amc-tooltip-row"><span>New this week</span><strong style={{ color: '#3b82f6' }}>+{metrics?.merchants.thisWeek ?? 0}</strong></div>
-              <div className="amc-tooltip-divider" />
-              <div className="amc-tooltip-row"><span>Orders today</span><strong style={{ color: '#10b981' }}>{(metrics?.ordersToday.total ?? 0).toLocaleString()}</strong></div>
-              <div className="amc-tooltip-row"><span>Orders trend</span><strong>{metrics?.ordersToday.change ?? '—'}</strong></div>
-              <div className="amc-tooltip-divider" />
-              <div className="amc-tooltip-row"><span>QR scans 24h</span><strong>{(metrics?.qrScans.last24Hours ?? 0).toLocaleString()}</strong></div>
-              <div className="amc-tooltip-row"><span>Scans trend</span><strong>{metrics?.qrScans.change ?? '—'}</strong></div>
-            </div>
-          )}
         </div>
 
         {/* ── Users Activity ── */}
-        <div
-          className="admin-metric-card admin-metric-card--detail"
-          style={{ position: 'relative' }}
-          onMouseEnter={() => setHoveredCard('users')}
-          onMouseLeave={() => setHoveredCard(null)}
-        >
+        <div className="admin-metric-card admin-metric-card--detail">
           <div className="amc-header">
             <div className="amc-icon" style={{ background: 'oklch(0.95 0.04 290)', color: '#8b5cf6' }}>
               <Users size={18} />
@@ -276,31 +278,10 @@ export default function OverviewPage() {
             </div>
           </div>
           <Sparkline data={userSparkline} color="#8b5cf6" />
-          {hoveredCard === 'users' && (
-            <div className="amc-tooltip">
-              <p className="amc-tooltip-title">Users Breakdown</p>
-              <div className="amc-tooltip-row"><span>Total users</span><strong>{(usersSummary?.total ?? 0).toLocaleString()}</strong></div>
-              <div className="amc-tooltip-row"><span>Active today</span><strong style={{ color: '#8b5cf6' }}>{(usersSummary?.activeToday ?? 0).toLocaleString()}</strong></div>
-              <div className="amc-tooltip-divider" />
-              <div className="amc-tooltip-row"><span>Customers</span><strong>{(usersSummary?.customers ?? 0).toLocaleString()}</strong></div>
-              <div className="amc-tooltip-row"><span>Merchants</span><strong>{(usersSummary?.merchants ?? 0).toLocaleString()}</strong></div>
-              <div className="amc-tooltip-row"><span>Admins</span><strong>{(usersSummary?.admins ?? 0).toLocaleString()}</strong></div>
-              <div className="amc-tooltip-divider" />
-              <div className="amc-tooltip-row"><span>New this week</span><strong style={{ color: '#10b981' }}>+{(usersSummary?.newThisWeek ?? 0).toLocaleString()}</strong></div>
-              {usersSummary && usersSummary.total > 0 && (
-                <div className="amc-tooltip-row"><span>Activity rate</span><strong>{Math.round((usersSummary.activeToday / usersSummary.total) * 100)}%</strong></div>
-              )}
-            </div>
-          )}
         </div>
 
         {/* ── Rent Properties ── */}
-        <div
-          className="admin-metric-card admin-metric-card--detail"
-          style={{ position: 'relative' }}
-          onMouseEnter={() => setHoveredCard('rent')}
-          onMouseLeave={() => setHoveredCard(null)}
-        >
+        <div className="admin-metric-card admin-metric-card--detail">
           <div className="amc-header">
             <div className="amc-icon" style={{ background: 'oklch(0.97 0.04 80)', color: '#f59e0b' }}>
               <Building2 size={18} />
@@ -337,19 +318,6 @@ export default function OverviewPage() {
               : [0, 0]}
             color="#f59e0b"
           />
-          {hoveredCard === 'rent' && (
-            <div className="amc-tooltip">
-              <p className="amc-tooltip-title">Properties Breakdown</p>
-              <div className="amc-tooltip-row"><span>Properties</span><strong>{(rentSummary?.totalProperties ?? 0).toLocaleString()}</strong></div>
-              <div className="amc-tooltip-row"><span>Total units</span><strong style={{ color: '#f59e0b' }}>{(rentSummary?.totalUnits ?? 0).toLocaleString()}</strong></div>
-              <div className="amc-tooltip-divider" />
-              <div className="amc-tooltip-row"><span>Active tenants</span><strong style={{ color: '#f59e0b' }}>{(rentSummary?.activeTenants ?? 0).toLocaleString()}</strong></div>
-              <div className="amc-tooltip-row"><span>Vacant units</span><strong>{Math.max(0, (rentSummary?.totalUnits ?? 0) - (rentSummary?.activeTenants ?? 0)).toLocaleString()}</strong></div>
-              <div className="amc-tooltip-row"><span>Occupancy rate</span><strong>{rentSummary && rentSummary.totalUnits > 0 ? `${Math.round((rentSummary.activeTenants / rentSummary.totalUnits) * 100)}%` : '—'}</strong></div>
-              <div className="amc-tooltip-divider" />
-              <div className="amc-tooltip-row"><span>Overdue charges</span><strong style={{ color: (rentSummary?.overdueCharges ?? 0) > 0 ? 'var(--destructive)' : undefined }}>{(rentSummary?.overdueCharges ?? 0).toLocaleString()}</strong></div>
-            </div>
-          )}
         </div>
 
         {!loading && !metrics && !error && (
@@ -598,16 +566,20 @@ export default function OverviewPage() {
           <table style={{ width: '100%', fontSize: 13, borderCollapse: 'collapse' }}>
             <thead>
               <tr style={{ borderBottom: '1px solid var(--border)' }}>
-                {['Property', 'Location', 'Units', 'Occupied', 'Occupancy Rate'].map((h) => (
-                  <th key={h} style={{ padding: '8px 20px', textAlign: h === 'Occupancy Rate' ? 'right' : 'left', fontSize: 10, fontWeight: 500, letterSpacing: '0.1em', textTransform: 'uppercase', color: 'var(--muted-foreground)' }}>{h}</th>
+                {['Property', 'Location', 'Units', 'Occupied', 'Overdue', 'Occupancy'].map((h) => (
+                  <th key={h} style={{ padding: '8px 20px', textAlign: h === 'Occupancy' ? 'right' : 'left', fontSize: 10, fontWeight: 500, letterSpacing: '0.1em', textTransform: 'uppercase', color: 'var(--muted-foreground)' }}>{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
               {propertiesPagination.pageItems.length === 0 ? (
                 <tr>
-                  <td colSpan={5} style={{ padding: '16px 20px', color: 'var(--muted-foreground)' }}>
-                    {propertiesLoading ? <InlineSpinner label="Loading…" /> : 'No properties registered yet.'}
+                  <td colSpan={6} style={{ padding: '16px 20px', color: 'var(--muted-foreground)' }}>
+                    {propertiesLoading
+                      ? <InlineSpinner label="Loading…" />
+                      : propertiesError
+                        ? `Could not load properties: ${propertiesError}`
+                        : 'No properties registered yet.'}
                   </td>
                 </tr>
               ) : (
@@ -619,17 +591,20 @@ export default function OverviewPage() {
                     <td style={{ padding: '10px 20px', fontFamily: 'monospace', color: 'var(--foreground)' }}>
                       {p.activeTenantCount} / {p.unitCount}
                     </td>
+                    <td style={{ padding: '10px 20px', fontFamily: 'monospace', color: p.overdueCount > 0 ? 'var(--destructive)' : 'var(--foreground)' }}>
+                      {p.overdueCount}
+                    </td>
                     <td style={{ padding: '10px 20px', textAlign: 'right' }}>
                       <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                        <div style={{ 
-                          width: 80, 
-                          height: 6, 
-                          background: 'var(--muted)', 
-                          borderRadius: 3, 
+                        <div style={{
+                          width: 80,
+                          height: 6,
+                          background: 'var(--muted)',
+                          borderRadius: 3,
                           overflow: 'hidden',
-                          position: 'relative'
+                          position: 'relative',
                         }}>
-                          <div style={{ 
+                          <div style={{
                             position: 'absolute',
                             left: 0,
                             top: 0,
@@ -637,16 +612,15 @@ export default function OverviewPage() {
                             width: `${Math.min(100, p.occupancyRate)}%`,
                             background: p.occupancyRate >= 80 ? '#10b981' : p.occupancyRate >= 50 ? '#f59e0b' : '#ef4444',
                             borderRadius: 3,
-                            transition: 'width 0.3s ease'
                           }} />
                         </div>
-                        <Badge 
-                          variant="secondary" 
+                        <Badge
+                          variant="secondary"
                           className={
-                            p.occupancyRate >= 80 
-                              ? 'bg-emerald-50 text-emerald-700' 
-                              : p.occupancyRate >= 50 
-                                ? 'bg-amber-50 text-amber-700' 
+                            p.occupancyRate >= 80
+                              ? 'bg-emerald-50 text-emerald-700'
+                              : p.occupancyRate >= 50
+                                ? 'bg-amber-50 text-amber-700'
                                 : 'bg-red-50 text-red-600'
                           }
                         >

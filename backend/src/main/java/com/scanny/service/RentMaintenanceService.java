@@ -126,6 +126,7 @@ public class RentMaintenanceService {
      * Manager dashboard / kanban: partial update of a maintenance request.
      * Every argument is optional (null = no change); at least one must be provided.
      * A blank {@code assigneeName} / {@code assigneePhone} clears that field.
+     * An assigned person requires both name and phone (tenant contact).
      * Setting status to {@code CLOSED} permanently deletes the request.
      */
     @Transactional
@@ -187,6 +188,17 @@ public class RentMaintenanceService {
         }
         if (assigneePhone != null) {
             r.setAssigneePhone(assigneePhone.isBlank() ? null : assigneePhone.trim());
+        }
+        // Assigned person must include a phone so the tenant can contact them.
+        String nextName = r.getAssigneeName();
+        String nextPhone = r.getAssigneePhone();
+        boolean named = nextName != null && !nextName.isBlank();
+        boolean phoned = nextPhone != null && !nextPhone.isBlank();
+        if (named && !phoned) {
+            throw new ApiException(400, "Assignee phone is required when assigning a person");
+        }
+        if (phoned && !named) {
+            throw new ApiException(400, "Assignee name is required when setting a contact phone");
         }
         if (boardOrder != null) {
             r.setBoardOrder(Math.max(0, boardOrder));

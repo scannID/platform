@@ -33,7 +33,7 @@ One row per ingredient per branch. This is the live stock ledger.
 id                   VARCHAR(64)  -- ING-XXXXXXXX
 business_id          VARCHAR(64)  -- FK to businesses (one branch)
 name                 VARCHAR(255) -- unique per branch, case-insensitive
-unit                 VARCHAR(16)  -- kg / g / L / ml / pcs / portion
+unit                 VARCHAR(16)  -- food/drink UOM (kg, ml, bottle, …)
 category             VARCHAR(64)  -- free-form grouping label
 qty_on_hand          NUMERIC(18,4)-- current stock, 4 decimal places
 avg_unit_cost        INTEGER      -- UGX, weighted moving average
@@ -205,9 +205,9 @@ The system resolves this via `UnitConversionService`:
 
 | Family | Units | Conversion |
 |---|---|---|
-| Mass | `kg`, `g` | 1 kg = 1000 g |
-| Volume | `L`, `ml` | 1 L = 1000 ml |
-| Count | `pcs`, `portion` | Must match exactly — no conversion |
+| Weight | `kg`, `g` | 1 kg = 1000 g |
+| Volume | `L`, `ml`, `cl`, `tbsp`, `tsp` | 1 L = 1000 ml = 100 cl; 1 tbsp = 15 ml; 1 tsp = 5 ml |
+| Count / pack | `pcs`, `portion`, `bottle`, `can`, `crate`, `pack`, `case`, `dozen`, `bag`, `bunch`, `scoop`, `shot`, `glass`, `cup` | Match exactly, except `dozen` ↔ `pcs` (×12) |
 
 **What gets rejected:** a recipe line in `kg` for an ingredient stocked in `L` — these are different families, the system throws HTTP 400.
 

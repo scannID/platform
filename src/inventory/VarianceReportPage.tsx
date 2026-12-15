@@ -8,6 +8,8 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
 import { inventoryReportsApi, type VarianceRow } from '../api/inventory'
+import { PaginationBar } from '../components/PaginationBar'
+import { usePagination } from '../hooks/usePagination'
 import { DatePicker } from '@/components/ui/date-picker'
 
 function ugx(n: number) { return `UGX ${Math.round(n).toLocaleString()}` }
@@ -47,6 +49,10 @@ export function VarianceReportPage({ businessId }: { businessId: string }) {
   const totalVarianceCost = rows ? rows.reduce((sum, r) => sum + Math.abs(r.varianceCost), 0) : 0
   const overUsed  = rows ? rows.filter(r => r.varianceQty > 0) : []
   const underUsed = rows ? rows.filter(r => r.varianceQty < 0) : []
+  const pagination = usePagination(rows ?? [], {
+    initialPageSize: 10,
+    resetKey: `${from}|${to}|${rows?.length ?? 0}`,
+  })
 
   return (
     <section className="inventory-page">
@@ -122,7 +128,7 @@ export function VarianceReportPage({ businessId }: { businessId: string }) {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {rows.map(r => {
+                {pagination.pageItems.map(r => {
                   const isOver  = r.varianceQty > 0.001
                   const isUnder = r.varianceQty < -0.001
                   return (
@@ -169,6 +175,7 @@ export function VarianceReportPage({ businessId }: { businessId: string }) {
                 })}
               </TableBody>
             </Table>
+            <PaginationBar pagination={pagination} hideWhenEmpty={false} />
           </div>
 
           <p className="text-xs text-muted-foreground">

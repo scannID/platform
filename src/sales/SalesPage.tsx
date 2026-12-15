@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Download, ShoppingBag } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { PaginationBar } from '../components/PaginationBar'
+import { usePagination } from '../hooks/usePagination'
 import { buildReportData, filterOrdersByRange } from '../lib/orderAnalytics'
 import type { Order } from '../api/types'
 
@@ -84,6 +86,7 @@ export function SalesPage({
     () => [...filtered].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()),
     [filtered],
   )
+  const pagination = usePagination(tableOrders, { initialPageSize: 10, resetKey: range })
 
   return (
     <section className="sales-page" style={{ fontFamily: FONT }}>
@@ -234,7 +237,7 @@ export function SalesPage({
                 </tr>
               </thead>
               <tbody>
-                {tableOrders.map((order) => (
+                {pagination.pageItems.map((order) => (
                   <tr key={order.id}>
                     <td style={{ fontFamily: 'monospace', fontSize: 11 }}>{order.id.slice(-6).toUpperCase()}</td>
                     <td style={{ whiteSpace: 'nowrap', color: 'var(--muted-foreground)' }}>{shortDate(order.createdAt)}</td>
@@ -261,6 +264,7 @@ export function SalesPage({
             </table>
           </div>
         )}
+        <PaginationBar pagination={pagination} hideWhenEmpty={false} />
       </div>
     </section>
   )

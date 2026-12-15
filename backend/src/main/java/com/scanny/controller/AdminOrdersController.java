@@ -17,7 +17,7 @@ public class AdminOrdersController {
     @GetMapping
     public AdminOrderDtos.OrdersListResponse listOrders(
         @RequestParam(defaultValue = "1") int page,
-        @RequestParam(defaultValue = "20") int limit,
+        @RequestParam(defaultValue = "10") int limit,
         @RequestParam(required = false) String search,
         @RequestParam(required = false) String status,
         @RequestParam(required = false) String paymentStatus,

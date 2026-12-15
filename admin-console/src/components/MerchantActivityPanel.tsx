@@ -220,7 +220,7 @@ function OrdersTab({ merchantId }: { merchantId: string }) {
   const load = useCallback(async (p: number) => {
     setLoading(true)
     try {
-      const res = await adminApi.merchants.orders(merchantId, p, 20)
+      const res = await adminApi.merchants.orders(merchantId, p, 10)
       setRows(res.orders)
       setTotalPages(res.pagination.pages)
       setTotal(res.pagination.total)
@@ -283,7 +283,7 @@ function PaymentsTab({ merchantId }: { merchantId: string }) {
   const load = useCallback(async (p: number) => {
     setLoading(true)
     try {
-      const res = await adminApi.merchants.payments(merchantId, p, 20)
+      const res = await adminApi.merchants.payments(merchantId, p, 10)
       setRows(res.payments)
       setTotalPages(res.pagination.pages)
       setTotal(res.pagination.total)

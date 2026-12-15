@@ -36,7 +36,7 @@ export function LeasesTab({
   /** Called after a lease change so the parent can reload dashboards. */
   onChanged: () => void
 }) {
-  const pg = usePagination(rows, { initialPageSize: 20, resetKey: rows.length })
+  const pg = usePagination(rows, { initialPageSize: 10, resetKey: rows.length })
   const [leases, setLeases] = useState<LeaseCache>({})
   const [action, setAction] = useState<Action | null>(null)
   const [checklist, setChecklist] = useState<{ row: LeaseRow; lease: LeaseResponse } | null>(null)

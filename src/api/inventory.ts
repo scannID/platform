@@ -1,6 +1,27 @@
 import { api } from './client'
 
-export type IngredientUnit = 'kg' | 'g' | 'L' | 'ml' | 'pcs' | 'portion'
+export type IngredientUnit =
+  | 'kg'
+  | 'g'
+  | 'L'
+  | 'ml'
+  | 'cl'
+  | 'tbsp'
+  | 'tsp'
+  | 'pcs'
+  | 'portion'
+  | 'bottle'
+  | 'can'
+  | 'crate'
+  | 'pack'
+  | 'case'
+  | 'dozen'
+  | 'bag'
+  | 'bunch'
+  | 'scoop'
+  | 'shot'
+  | 'glass'
+  | 'cup'
 
 export type StockMovementType =
   | 'RECEIVE'
@@ -38,6 +59,8 @@ export interface CreateIngredientRequest {
   avgUnitCost?: number
   qtyOnHand?: number
   lowStockThreshold?: number
+  parLevel?: number
+  reorderQty?: number
   sku?: string
 }
 
@@ -47,6 +70,8 @@ export interface UpdateIngredientRequest {
   category?: string
   avgUnitCost?: number
   lowStockThreshold?: number
+  parLevel?: number
+  reorderQty?: number
   sku?: string
   active?: boolean
 }
@@ -173,7 +198,13 @@ export const inventoryApi = {
   setRecipe: (
     businessId: string,
     catalogItemId: string,
-    lines: Array<{ ingredientId: string; qtyPerSale: number; lineUnit?: string }>,
+    lines: Array<{
+      ingredientId: string
+      qtyPerSale: number
+      lineUnit?: string
+      /** 1 stockUnit = this many lineUnits (e.g. 1 bunch = 25 pcs). */
+      lineUnitsPerStockUnit?: number
+    }>,
   ) =>
     api.put<Recipe>(`/businesses/${businessId}/inventory/catalog/${catalogItemId}/recipe`, {
       lines,
@@ -185,6 +216,18 @@ export const inventoryApi = {
         `/businesses/${businessId}/inventory/movements?limit=${limit}`,
       )
       .then((r) => r.items),
+
+  listUnitConversions: (businessId: string) =>
+    api
+      .get<{
+        conversions: Array<{
+          fromUnit: string
+          toUnit: string
+          factor: number
+          businessSpecific: boolean
+        }>
+      }>(`/businesses/${businessId}/inventory/unit-conversions`)
+      .then((r) => r.conversions),
 }
 
 // ── Suppliers ─────────────────────────────────────────────────────────────

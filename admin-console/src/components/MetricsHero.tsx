@@ -280,7 +280,7 @@ export default function MetricsHero() {
       display: 'flex',
       flexDirection: 'column',
       width: '100%',
-      height: '100%',
+      minHeight: 320,
       background: 'var(--card)',
       borderRadius: 10,
       overflow: 'hidden',

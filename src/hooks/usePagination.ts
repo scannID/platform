@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 
+export const DEFAULT_PAGE_SIZE = 10
 export const DEFAULT_PAGE_SIZE_OPTIONS = [10, 20, 50, 100] as const
 
 export type UsePaginationOptions = {
@@ -26,7 +27,7 @@ export function usePagination<T>(
   options: UsePaginationOptions = {},
 ): PaginationResult<T> {
   const pageSizeOptions = options.pageSizeOptions ?? DEFAULT_PAGE_SIZE_OPTIONS
-  const initialPageSize = options.initialPageSize ?? 20
+  const initialPageSize = options.initialPageSize ?? DEFAULT_PAGE_SIZE
 
   const [page, setPage] = useState(1)
   const [pageSize, setPageSizeState] = useState(initialPageSize)

@@ -99,7 +99,7 @@ export function useQrActivity() {
   return { data, loading, error, refresh: () => refresh(false) }
 }
 
-export function useAuditLog(page = 1, limit = 20) {
+export function useAuditLog(page = 1, limit = 10) {
   const [data, setData] = useState<Awaited<ReturnType<typeof adminApi.audit.list>> | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)

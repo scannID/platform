@@ -17,6 +17,8 @@ import {
   type Supplier,
   type CreateSupplierRequest,
 } from '../api/inventory'
+import { PaginationBar } from '../components/PaginationBar'
+import { usePagination } from '../hooks/usePagination'
 
 export function SuppliersPage({ businessId }: { businessId: string }) {
   const [suppliers, setSuppliers] = useState<Supplier[]>([])
@@ -51,6 +53,8 @@ export function SuppliersPage({ businessId }: { businessId: string }) {
       s.phone.toLowerCase().includes(q)
     )
   }, [suppliers, search])
+
+  const pagination = usePagination(filtered, { initialPageSize: 10, resetKey: search })
 
   function openAdd() {
     setEditing(null)
@@ -128,7 +132,7 @@ export function SuppliersPage({ businessId }: { businessId: string }) {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {filtered.map(s => (
+              {pagination.pageItems.map(s => (
                 <TableRow key={s.id}>
                   <TableCell className="font-medium">{s.name}</TableCell>
                   <TableCell>{s.contactName || '—'}</TableCell>
@@ -150,6 +154,7 @@ export function SuppliersPage({ businessId }: { businessId: string }) {
               ))}
             </TableBody>
           </Table>
+          <PaginationBar pagination={pagination} hideWhenEmpty={false} />
         </div>
       )}
 

@@ -6,6 +6,7 @@ import { MoMoPhoneInput } from '../components/MoMoPhoneInput'
 import { quickPaymentsApi } from '../api/services'
 import type { QuickPaymentCode } from '../api/types'
 import { usePageMeta } from '../hooks/usePageMeta'
+import { rewriteLocalScanUrl } from '../lib/scanBase'
 
 function money(amount: number, currency: string) {
   return `${amount.toLocaleString()} ${currency}`
@@ -55,14 +56,15 @@ export default function QuickPayCreate({ onBack, onOpenTrack }: Props) {
         paymentDestination: paymentDestination.trim(),
         paymentDestinationType: 'MobileMoney',
       })
-      const dataUrl = await QRCode.toDataURL(code.qrCodeUrl, {
+      const scanUrl = rewriteLocalScanUrl(code.qrCodeUrl)
+      const dataUrl = await QRCode.toDataURL(scanUrl, {
         color: { dark: '#0d1612', light: '#ffffff' },
         margin: 1,
         width: 280,
         errorCorrectionLevel: 'M',
       })
       setQrDataUrl(dataUrl)
-      setCreated(code)
+      setCreated({ ...code, qrCodeUrl: scanUrl })
       toast.success('Payment QR created successfully')
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Could not create payment QR'

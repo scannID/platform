@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { DEFAULT_PAGE_SIZE_OPTIONS } from './usePagination'
+import { DEFAULT_PAGE_SIZE, DEFAULT_PAGE_SIZE_OPTIONS } from './usePagination'
 import type { PaginationResult } from './usePagination'
 
 export type UseServerPaginationOptions = {
@@ -18,7 +18,7 @@ export function useServerPagination(
 ): Omit<PaginationResult<never>, 'pageItems'> & { pageItems: undefined } {
   const pageSizeOptions = options.pageSizeOptions ?? DEFAULT_PAGE_SIZE_OPTIONS
   const [page, setPage] = useState(1)
-  const [pageSize, setPageSizeState] = useState(options.initialPageSize ?? 20)
+  const [pageSize, setPageSizeState] = useState(options.initialPageSize ?? DEFAULT_PAGE_SIZE)
 
   useEffect(() => {
     setPage(1)

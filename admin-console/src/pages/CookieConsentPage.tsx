@@ -3,6 +3,8 @@ import { adminApi } from '../api/services'
 import type { CookieConsentAnalytics, ScansOrdersRange } from '../api/types'
 import ConsentTrendChart from '../components/ConsentTrendChart'
 import { InlineSpinner } from '../components/LoadingSpinner'
+import { PaginationBar } from '../components/PaginationBar'
+import { usePagination } from '../hooks/usePagination'
 
 type Range = ScansOrdersRange
 
@@ -62,6 +64,8 @@ export default function CookieConsentPage() {
   }, [range])
 
   const series = data?.series
+  const recent = data?.recent ?? []
+  const recentPagination = usePagination(recent, { initialPageSize: 10, resetKey: range })
 
   return (
     <>
@@ -159,14 +163,14 @@ export default function CookieConsentPage() {
               </tr>
             </thead>
             <tbody>
-              {(data?.recent ?? []).length === 0 ? (
+              {recent.length === 0 ? (
                 <tr>
                   <td colSpan={6} style={{ padding: '16px 20px', color: 'var(--muted-foreground)' }}>
                     {loading ? <InlineSpinner label="Loading…" /> : 'No consent events recorded yet.'}
                   </td>
                 </tr>
               ) : (
-                data!.recent.map((row, index) => (
+                recentPagination.pageItems.map((row, index) => (
                   <tr key={`${row.consentedAt}-${index}`} style={{ borderBottom: '1px solid var(--border)' }}>
                     <td style={{ padding: '10px 20px', color: 'var(--muted-foreground)' }}>
                       {formatWhen(row.consentedAt)}
@@ -182,6 +186,7 @@ export default function CookieConsentPage() {
             </tbody>
           </table>
         </div>
+        <PaginationBar pagination={recentPagination} hideWhenEmpty={false} />
       </div>
     </>
   )

@@ -41,9 +41,18 @@ tr.vacant-unit-pulse {
 }
 
 .matrix-property-group {
+  /* No `paint` containment — it clipped PaginationBar once page size grew (e.g. 50). */
   content-visibility: auto;
-  contain-intrinsic-size: auto 180px;
-  contain: layout paint style;
+  contain-intrinsic-size: auto 420px;
+  contain: layout style;
+}
+
+.matrix-property-group .pagination-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  background: var(--card);
+  border-top: 1px solid var(--border);
 }
 
 .matrix-unit-tile {

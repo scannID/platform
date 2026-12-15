@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
+import { PaginationBar } from '../components/PaginationBar'
+import { usePagination } from '../hooks/usePagination'
 import { operationsApi } from '../api/operations'
 import { isValidUgLocalStrict } from '../lib/phone'
 import { currency } from './utils'
@@ -46,6 +48,7 @@ export function OrderHistoryPanel({
   const [sessionToken, setSessionToken] = useState(() => sessionStorage.getItem(SESSION_KEY) || '')
   const [busy, setBusy] = useState(false)
   const [referralCopied, setReferralCopied] = useState(false)
+  const ordersPg = usePagination(orders, { initialPageSize: 10, resetKey: sessionToken })
 
   function validateLocalPhone(value: string) {
     return isValidUgLocalStrict(value)
@@ -243,7 +246,7 @@ export function OrderHistoryPanel({
 
             <h3 className="history-section-title">Recent orders</h3>
             <ul>
-              {orders.map((order) => (
+              {ordersPg.pageItems.map((order) => (
                 <li key={order.publicId}>
                   <strong>{order.businessName}</strong>
                   <span> · {currency(order.total)} · {order.status}</span>
@@ -254,6 +257,7 @@ export function OrderHistoryPanel({
               ))}
               {orders.length === 0 ? <li>No recent orders for this phone.</li> : null}
             </ul>
+            <PaginationBar pagination={ordersPg} hideWhenEmpty={false} />
           </div>
         )}
       </div>

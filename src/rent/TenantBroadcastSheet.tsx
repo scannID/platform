@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Megaphone, X, AlertCircle, Info, AlertTriangle } from 'lucide-react'
+import { PaginationBar } from '../components/PaginationBar'
+import { usePagination } from '../hooks/usePagination'
 import { tenantBroadcastApi } from './api'
 import { CenteredDanceLoader } from './dashboard/opsShared'
 import type { TenantBroadcastMessage } from './types'
@@ -22,6 +24,7 @@ export function TenantBroadcastSheet({ token, isOpen, onClose, onUnreadChange }:
   const [broadcasts, setBroadcasts] = useState<TenantBroadcastMessage[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const broadcastsPg = usePagination(broadcasts, { initialPageSize: 10, resetKey: token })
 
   useEffect(() => {
     if (!isOpen) return
@@ -169,7 +172,7 @@ export function TenantBroadcastSheet({ token, isOpen, onClose, onUnreadChange }:
             </div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {broadcasts.map((b) => (
+              {broadcastsPg.pageItems.map((b) => (
                 <button
                   key={b.id}
                   type="button"
@@ -248,6 +251,7 @@ export function TenantBroadcastSheet({ token, isOpen, onClose, onUnreadChange }:
                   </div>
                 </button>
               ))}
+              <PaginationBar pagination={broadcastsPg} hideWhenEmpty={false} />
             </div>
           )}
         </div>

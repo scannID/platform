@@ -36,8 +36,14 @@ const RentPayPage = lazy(() => import('./rent/RentPayPage'))
 const MaintenanceRequestPage = lazy(() => import('./rent/MaintenanceRequestPage'))
 const RentDashboard = lazy(() => import('./rent/RentDashboard'))
 
+let appRoot: ReturnType<typeof createRoot> | null = null
+
 function mount(node: ReactNode) {
-  createRoot(document.getElementById('root')!).render(
+  const el = document.getElementById('root')
+  if (!el) return
+  // Reuse the root across HMR reloads of main.tsx (createRoot twice throws).
+  if (!appRoot) appRoot = createRoot(el)
+  appRoot.render(
     <StrictMode>
       {/*
         Null Suspense fallback avoids a second logo: lazy pages (e.g. restaurant

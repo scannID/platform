@@ -100,7 +100,7 @@ function LedgerAccounting() {
 
   const [entriesPage, setEntriesPage] = useState(0)
   const [failuresPage, setFailuresPage] = useState(0)
-  const pageSize = 20
+  const pageSize = 10
 
   const currentPeriod = periods.find(p => p.status === 'OPEN')?.periodLabel ?? dashboard?.currentPeriod
 

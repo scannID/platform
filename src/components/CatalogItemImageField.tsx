@@ -9,7 +9,7 @@ import { Label } from '@/components/ui/label'
 import { getCategoryImage } from '@/lib/categoryImages'
 import { resizeImageFile } from '@/lib/resizeImage'
 
-const SEARCH_PAGE_SIZE = 20
+const SEARCH_PAGE_SIZE = 10
 
 export function CatalogItemImageField({
   imageUrl,

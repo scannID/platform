@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react'
 import { MessageCircleQuestion, Pencil } from 'lucide-react'
+import { PaginationBar } from '../../components/PaginationBar'
+import { usePagination } from '../../hooks/usePagination'
 import { rentDashboardApi } from '../api'
 import { CenteredDanceLoader } from './opsShared'
 import type { MaintenanceRequest, PatchMaintenanceRequest } from '../types'
@@ -225,56 +227,106 @@ export function MaintenanceTab({
         <p className="scanny-error" style={{ margin: '0 0 12px' }}>{actionError ?? loadError}</p>
       )}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: 12, alignItems: 'start' }}>
-        {COLUMNS.map((col) => {
-          const cards = cardsByStatus(col.key)
-          const isOver = overCol === col.key && draggingId != null
-          return (
-            <div
-              key={col.key}
-              onDragOver={(e) => { e.preventDefault(); if (overCol !== col.key) setOverCol(col.key) }}
-              onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOverCol(null) }}
-              onDrop={(e) => { e.preventDefault(); handleDrop(col.key) }}
-              className="rounded-xl border bg-card"
-              style={{
-                borderColor: isOver ? col.color : 'var(--border)',
-                background: isOver ? `color-mix(in srgb, ${col.color} 6%, var(--card))` : undefined,
-                minHeight: 140,
-                transition: 'background 0.12s, border-color 0.12s',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 12px', borderBottom: '1px solid var(--border)' }}>
-                <span style={{ width: 8, height: 8, borderRadius: '50%', background: col.color }} />
-                <span style={{ fontSize: 12, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em' }}>{col.label}</span>
-                <span style={{ marginLeft: 'auto', fontSize: 11, fontWeight: 700, color: 'var(--muted-foreground)' }}>{cards.length}</span>
-              </div>
-              <div style={{ display: 'grid', gap: 8, padding: 10 }}>
-                {cards.length === 0 && (
-                  <p style={{ margin: '12px 0', textAlign: 'center', fontSize: 12, color: 'var(--muted-foreground)' }}>
-                    {col.key === 'CLOSED' ? 'Drop here to delete' : 'Drop a card here'}
-                  </p>
-                )}
-                {cards.map((c) => (
-                  <KanbanCard
-                    key={c.id}
-                    card={c}
-                    busy={updatingId === c.id}
-                    dragging={draggingId === c.id}
-                    editing={editingId === c.id}
-                    onDragStart={() => setDraggingId(c.id)}
-                    onDragEnd={() => { setDraggingId(null); setOverCol(null) }}
-                    onStatus={(status) => void patchCard(c, { status }, true)}
-                    onEdit={() => setEditingId(editingId === c.id ? null : c.id)}
-                    onSave={async (priority, assigneeName, assigneePhone) => {
-                      const ok = await patchCard(c, { priority, assigneeName, assigneePhone })
-                      if (ok) setEditingId(null)
-                    }}
-                  />
-                ))}
-              </div>
-            </div>
-          )
-        })}
+        {COLUMNS.map((col) => (
+          <KanbanColumn
+            key={col.key}
+            col={col}
+            cards={cardsByStatus(col.key)}
+            filterProp={filterProp}
+            isOver={overCol === col.key && draggingId != null}
+            updatingId={updatingId}
+            editingId={editingId}
+            draggingId={draggingId}
+            onDragOver={(e) => { e.preventDefault(); if (overCol !== col.key) setOverCol(col.key) }}
+            onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOverCol(null) }}
+            onDrop={(e) => { e.preventDefault(); handleDrop(col.key) }}
+            onDragStart={(id) => setDraggingId(id)}
+            onDragEnd={() => { setDraggingId(null); setOverCol(null) }}
+            onPatchCard={patchCard}
+            onEditId={setEditingId}
+          />
+        ))}
       </div>
+    </div>
+  )
+}
+
+function KanbanColumn({
+  col,
+  cards,
+  filterProp,
+  isOver,
+  updatingId,
+  editingId,
+  draggingId,
+  onDragOver,
+  onDragLeave,
+  onDrop,
+  onDragStart,
+  onDragEnd,
+  onPatchCard,
+  onEditId,
+}: {
+  col: (typeof COLUMNS)[number]
+  cards: Card[]
+  filterProp: string
+  isOver: boolean
+  updatingId: string | null
+  editingId: string | null
+  draggingId: string | null
+  onDragOver: (e: DragEvent) => void
+  onDragLeave: (e: DragEvent) => void
+  onDrop: (e: DragEvent) => void
+  onDragStart: (id: string) => void
+  onDragEnd: () => void
+  onPatchCard: (card: MaintenanceRequest, req: PatchMaintenanceRequest, optimistic?: boolean) => Promise<boolean>
+  onEditId: (id: string | null) => void
+}) {
+  const pg = usePagination(cards, { initialPageSize: 10, resetKey: `${col.key}:${filterProp}` })
+
+  return (
+    <div
+      onDragOver={onDragOver}
+      onDragLeave={onDragLeave}
+      onDrop={onDrop}
+      className="rounded-xl border bg-card"
+      style={{
+        borderColor: isOver ? col.color : 'var(--border)',
+        background: isOver ? `color-mix(in srgb, ${col.color} 6%, var(--card))` : undefined,
+        minHeight: 140,
+        transition: 'background 0.12s, border-color 0.12s',
+      }}
+    >
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 12px', borderBottom: '1px solid var(--border)' }}>
+        <span style={{ width: 8, height: 8, borderRadius: '50%', background: col.color }} />
+        <span style={{ fontSize: 12, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em' }}>{col.label}</span>
+        <span style={{ marginLeft: 'auto', fontSize: 11, fontWeight: 700, color: 'var(--muted-foreground)' }}>{cards.length}</span>
+      </div>
+      <div style={{ display: 'grid', gap: 8, padding: 10 }}>
+        {cards.length === 0 && (
+          <p style={{ margin: '12px 0', textAlign: 'center', fontSize: 12, color: 'var(--muted-foreground)' }}>
+            {col.key === 'CLOSED' ? 'Drop here to delete' : 'Drop a card here'}
+          </p>
+        )}
+        {pg.pageItems.map((c) => (
+          <KanbanCard
+            key={c.id}
+            card={c}
+            busy={updatingId === c.id}
+            dragging={draggingId === c.id}
+            editing={editingId === c.id}
+            onDragStart={() => onDragStart(c.id)}
+            onDragEnd={onDragEnd}
+            onStatus={(status) => void onPatchCard(c, { status }, true)}
+            onEdit={() => onEditId(editingId === c.id ? null : c.id)}
+            onSave={async (priority, assigneeName, assigneePhone) => {
+              const ok = await onPatchCard(c, { priority, assigneeName, assigneePhone })
+              if (ok) onEditId(null)
+            }}
+          />
+        ))}
+      </div>
+      {pg.totalPages > 1 ? <PaginationBar pagination={pg} /> : null}
     </div>
   )
 }
@@ -303,6 +355,7 @@ function KanbanCard({
   const [priority, setPriority] = useState(card.priority || 'NORMAL')
   const [assignee, setAssignee] = useState(card.assigneeName ?? '')
   const [assigneePhone, setAssigneePhone] = useState(card.assigneePhone ?? '')
+  const [assignHint, setAssignHint] = useState<string | null>(null)
 
   // Re-seed the draft whenever the editor is (re)opened.
   useEffect(() => {
@@ -310,9 +363,16 @@ function KanbanCard({
       setPriority(card.priority || 'NORMAL')
       setAssignee(card.assigneeName ?? '')
       setAssigneePhone(card.assigneePhone ?? '')
+      setAssignHint(null)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editing])
+
+  const nameTrim = assignee.trim()
+  const phoneTrim = assigneePhone.trim()
+  const assignNeedsPhone = Boolean(nameTrim) && !phoneTrim
+  const assignNeedsName = Boolean(phoneTrim) && !nameTrim
+  const assignBlocked = assignNeedsPhone || assignNeedsName
 
   const pc = priorityColor(card.priority)
   const stepColor = statusStepColor(card.status)
@@ -385,7 +445,7 @@ function KanbanCard({
           <input
             className="scanny-input"
             value={assignee}
-            onChange={(e) => setAssignee(e.target.value)}
+            onChange={(e) => { setAssignee(e.target.value); setAssignHint(null) }}
             maxLength={255}
             placeholder="Team member name"
             style={{ ...fieldInputStyle, fontSize: 13, padding: '7px 10px' }}
@@ -394,19 +454,44 @@ function KanbanCard({
           <input
             className="scanny-input"
             value={assigneePhone}
-            onChange={(e) => setAssigneePhone(e.target.value)}
+            onChange={(e) => { setAssigneePhone(e.target.value); setAssignHint(null) }}
             maxLength={32}
-            placeholder="Contact phone (shown to tenant)"
+            placeholder="Contact phone (required with name)"
             inputMode="tel"
-            style={{ ...fieldInputStyle, fontSize: 13, padding: '7px 10px' }}
+            required={Boolean(nameTrim)}
+            aria-invalid={assignNeedsPhone || undefined}
+            style={{
+              ...fieldInputStyle,
+              fontSize: 13,
+              padding: '7px 10px',
+              ...(assignNeedsPhone ? { border: '1.5px solid #dc2626' } : {}),
+            }}
             disabled={busy}
           />
+          {(assignHint || assignBlocked) && (
+            <p style={{ margin: 0, fontSize: 11, color: '#dc2626' }}>
+              {assignHint
+                ?? (assignNeedsPhone
+                  ? 'Add a phone number — tenants need a way to reach the assignee.'
+                  : 'Add a name when setting a contact phone.')}
+            </p>
+          )}
           <div style={{ display: 'flex', gap: 6 }}>
             <button type="button" style={{ ...smallBtnStyle, flex: 1, padding: '6px 8px' }} disabled={busy} onClick={onEdit}>Cancel</button>
             <button
               type="button"
               disabled={busy}
-              onClick={() => void onSave(priority, assignee.trim(), assigneePhone.trim())}
+              onClick={() => {
+                if (assignNeedsPhone) {
+                  setAssignHint('Add a phone number — tenants need a way to reach the assignee.')
+                  return
+                }
+                if (assignNeedsName) {
+                  setAssignHint('Add a name when setting a contact phone.')
+                  return
+                }
+                void onSave(priority, nameTrim, phoneTrim)
+              }}
               style={{ ...smallBtnStyle, flex: 1, padding: '6px 8px', background: 'var(--primary)', color: 'var(--primary-foreground)', borderColor: 'var(--primary)', fontWeight: 700 }}
             >
               {busy ? 'Saving…' : 'Save'}

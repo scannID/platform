@@ -12,13 +12,8 @@ export const FONT = "'Outfit Variable', 'Outfit', ui-sans-serif, system-ui, sans
 
 // Landing hero only — events page uses /hero-bg.jpg separately.
 export const heroPhoto = '/hero-restaurant.jpg'
-/**
- * Property/rent hero backdrop. Prefer a local `/hero-property.jpg` when you
- * drop one in `public/` — until then this warm residential exterior keeps the
- * swap visually distinct from the restaurant photo.
- */
-export const heroPropertyPhoto =
-  'https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?auto=format&fit=crop&w=1800&q=80'
+/** Property/rent hero backdrop — modern apartment exterior (Pexels / Mahmoud Zakariya). */
+export const heroPropertyPhoto = '/hero-property.jpg'
 
 /* -------------------------------------------------------------
    Zigzag ticket edge

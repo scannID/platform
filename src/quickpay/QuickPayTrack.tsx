@@ -2,7 +2,9 @@ import { type FormEvent, useEffect, useState } from 'react'
 import { quickPaymentsApi } from '../api/services'
 import type { QuickPayTrackingMetrics, QuickPaymentTransaction } from '../api/types'
 import { InlineSpinner } from '../components/LoadingSpinner'
+import { PaginationBar } from '../components/PaginationBar'
 import { usePageMeta } from '../hooks/usePageMeta'
+import { usePagination } from '../hooks/usePagination'
 
 export const DEMO_TRACKING_NUMBER = 'TRK-DEMO2026'
 
@@ -167,6 +169,10 @@ export default function QuickPayTrack({ trackingNumber: initial, onBack }: Props
   const [isDemo, setIsDemo] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const recentPg = usePagination(metrics?.recentTransactions ?? [], {
+    initialPageSize: 10,
+    resetKey: metrics?.qrCodeUrl ?? input,
+  })
 
   usePageMeta({
     title: metrics ? `Payment tracker — ${metrics.description}` : 'Track your payment QR',
@@ -290,7 +296,7 @@ export default function QuickPayTrack({ trackingNumber: initial, onBack }: Props
                 <p className="scanny-hint">No payments yet. Share your QR to get started.</p>
               ) : (
                 <div style={{ display: 'grid', gap: 8 }}>
-                  {metrics.recentTransactions.map((tx) => (
+                  {recentPg.pageItems.map((tx) => (
                     <div key={tx.transactionRef} className="scanny-list-row">
                       <div>
                         <p style={{ margin: 0, fontWeight: 600, fontSize: 14 }}>
@@ -306,6 +312,7 @@ export default function QuickPayTrack({ trackingNumber: initial, onBack }: Props
                       </div>
                     </div>
                   ))}
+                  <PaginationBar pagination={recentPg} hideWhenEmpty={false} />
                 </div>
               )}
             </div>

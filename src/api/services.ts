@@ -203,7 +203,7 @@ export const catalogApi = {
   listPaged: async (businessId: string, params: CatalogListParams = {}): Promise<PagedResult<CatalogItem>> => {
     const qs = buildQuery({
       page: params.page ?? 1,
-      size: params.size ?? 20,
+      size: params.size ?? 10,
       search: params.search,
       category: params.category,
       available: params.available,
@@ -286,7 +286,7 @@ export const ordersApi = {
   listPaged: async (businessId: string, params: OrdersListParams = {}): Promise<PagedResult<Order>> => {
     const qs = buildQuery({
       page: params.page ?? 1,
-      size: params.size ?? 20,
+      size: params.size ?? 10,
       search: params.search,
       status: params.status,
       paymentStatus: params.paymentStatus,

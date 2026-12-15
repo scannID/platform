@@ -1,5 +1,5 @@
 import { type ChangeEvent, useCallback, useEffect, useMemo, useState } from 'react'
-import { ArrowLeftRight, Banknote, BarChart3, BedDouble, Bell, CalendarCheck, Check, ChevronDown, ChevronLeft, ChevronRight, Gift, Home, Landmark, LayoutDashboard, Megaphone, Menu, Moon, Package, Plus, Scale, Search, Settings2, ShoppingBag, ShoppingCart, Sun, Trash, UtensilsCrossed, Warehouse, X } from 'lucide-react'
+import { ArrowLeftRight, Banknote, BarChart3, BedDouble, Bell, BookOpen, CalendarCheck, Check, ChevronDown, ChevronLeft, ChevronRight, Gift, History, Home, Landmark, LayoutDashboard, Megaphone, Menu, Moon, Package, Plus, Scale, Search, Settings2, ShoppingBag, ShoppingCart, Sun, Trash, UtensilsCrossed, Warehouse, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Toaster } from '@/components/ui/sonner'
 import {
@@ -100,6 +100,7 @@ export default function App({
     loadOrders,
     setOrders,
     updateLocalItems,
+    updateLocalCategories,
     staffMode,
     staffName,
     staffRole,
@@ -132,10 +133,13 @@ export default function App({
   const [showAnnouncements, setShowAnnouncements] = useState(false)
   const [darkMode, setDarkMode] = useState(() => readDarkMode())
   // Inventory toolbar state — lifted so the topbar can host these controls
-  const [invTab, setInvTab] = useState<'stock' | 'recipes' | 'movements'>('stock')
   const [invSearch, setInvSearch] = useState('')
   const [invMovementSearch, setInvMovementSearch] = useState('')
   const [invShowAdd, setInvShowAdd] = useState(false)
+  const invTab: 'stock' | 'recipes' | 'movements' =
+    view === 'inventory-recipes' ? 'recipes' : view === 'inventory-movements' ? 'movements' : 'stock'
+  const isInventoryStockView =
+    view === 'inventory' || view === 'inventory-recipes' || view === 'inventory-movements'
   const {
     broadcasts,
     unread: broadcastUnread,
@@ -149,6 +153,7 @@ export default function App({
   const [branchOverviewLoading, setBranchOverviewLoading] = useState(false)
   // Incremented whenever a payment-related realtime event arrives so AccountingPage re-fetches.
   const [accountingRefreshKey, setAccountingRefreshKey] = useState(0)
+  const [bookedRoomsRefreshKey, setBookedRoomsRefreshKey] = useState(0)
 
   // Block disallowed views for staff (Overview + Reports are owner / general manager only)
   useEffect(() => {
@@ -162,6 +167,8 @@ export default function App({
       'reports',
       'customers',
       'inventory',
+      'inventory-recipes',
+      'inventory-movements',
       'inventory-transfer',
       'inventory-adjust',
       'inventory-waste',
@@ -400,6 +407,20 @@ export default function App({
             ) {
               setAccountingRefreshKey((k) => k + 1)
             }
+            // Lodging bookings flip roomStatus — refresh catalog so the room
+            // drops off Rooms & suites without a manual page refresh.
+            if (
+              event.type === 'ORDER_CREATED' ||
+              event.type === 'ORDER_PAYMENT_UPDATED'
+            ) {
+              const lodgingBizId = eventBusinessId ?? business.id
+              void refreshBusiness(lodgingBizId)
+              setBookedRoomsRefreshKey((k) => k + 1)
+            }
+          }
+          if (event.type?.startsWith('CATALOG_') && event.businessId) {
+            void refreshBusiness(event.businessId)
+            setBookedRoomsRefreshKey((k) => k + 1)
           }
         },
       })
@@ -410,7 +431,7 @@ export default function App({
       cancelled = true
       client?.close()
     }
-  }, [business.id, businesses, loadOrders])
+  }, [business.id, businesses, loadOrders, refreshBusiness])
 
   const businessOrders = orders.filter((order) => order.businessId === business.id)
   const pendingCount = businessOrders.filter(
@@ -421,6 +442,13 @@ export default function App({
       (order.status === 'Pending' || order.status === 'Preparing' || order.status === 'Ready') &&
       (!order.items || order.items.some((i: any) => !i.checkInDate && i.itemKind !== 'ROOM' && i.itemKind !== 'SUITE')),
   ).length
+  // Active rooms (booked / occupied / checkout / maintenance) — matches Booked rooms tab.
+  const bookedRoomsCount = (business.items ?? []).filter((item) => {
+    const lodging = item.itemKind === 'ROOM' || item.itemKind === 'SUITE'
+    return lodging && item.roomStatus != null && item.roomStatus !== 'VACANT'
+  }).length
+  // Orders nav badge = kitchen tickets + booked rooms only (not every open order).
+  const ordersBadgeCount = kitchenCount + (isHotelBusiness(business.type) ? bookedRoomsCount : 0)
   const paidTotal = businessOrders
     .filter((order) => order.paymentStatus === 'Paid')
     .reduce((sum, _order) => sum + merchantPayoutOf(_order), 0)
@@ -499,6 +527,9 @@ export default function App({
     setActionError(null)
     try {
       const categories = await catalogHook.addCategory(name)
+      if (Array.isArray(categories) && categories.length) {
+        updateLocalCategories(business.id, categories)
+      }
       await refreshBusiness(business.id)
       toast.success('Category added successfully')
       return categories
@@ -689,7 +720,16 @@ export default function App({
               icon: Warehouse,
               merchantOnly: true,
               children: [
-                { id: 'inventory', label: 'Stock', icon: Warehouse },
+                {
+                  id: 'inventory',
+                  label: 'Stock',
+                  icon: Warehouse,
+                  // Recipes / Movements nest under Stock — not peer inventory sections.
+                  sub: [
+                    { id: 'inventory-recipes', label: 'Recipes', icon: BookOpen },
+                    { id: 'inventory-movements', label: 'Movements', icon: History },
+                  ],
+                },
                 { id: 'inventory-transfer', label: 'Transfer', icon: ArrowLeftRight },
                 { id: 'inventory-adjust', label: 'Adjust', icon: Scale },
                 { id: 'inventory-waste', label: 'Waste', icon: Trash },
@@ -702,12 +742,18 @@ export default function App({
               id: 'orders',
               label: 'Orders',
               icon: ShoppingCart,
-              count: pendingCount,
+              count: ordersBadgeCount,
               children: [
                 { id: 'dashboard', label: 'All orders', icon: ShoppingCart, perm: 'orders:read' as PermissionId },
                 { id: 'kitchen', label: 'Kitchen', icon: UtensilsCrossed, count: kitchenCount, perm: 'kitchen:view' as PermissionId },
                 ...(isHotelBusiness(business.type)
-                  ? [{ id: 'catalog-booked', label: 'Booked rooms', icon: CalendarCheck, perm: 'catalog:read' as PermissionId }]
+                  ? [{
+                      id: 'catalog-booked',
+                      label: 'Booked rooms',
+                      icon: CalendarCheck,
+                      count: bookedRoomsCount,
+                      perm: 'catalog:read' as PermissionId,
+                    }]
                   : []),
               ],
             },
@@ -736,7 +782,14 @@ export default function App({
             count?: number
             perm?: PermissionId
             merchantOnly?: boolean
-            children?: Array<{ id: string; label: string; icon: typeof Home; count?: number; perm?: PermissionId }>
+            children?: Array<{
+              id: string
+              label: string
+              icon: typeof Home
+              count?: number
+              perm?: PermissionId
+              sub?: Array<{ id: string; label: string; icon: typeof Home }>
+            }>
           }>)
           .filter(({ perm, merchantOnly, children }) => {
             if (staffMode && merchantOnly) return false
@@ -750,6 +803,8 @@ export default function App({
             const inventoryChildActive =
               id === 'inventory' &&
               (view === 'inventory' ||
+                view === 'inventory-recipes' ||
+                view === 'inventory-movements' ||
                 view === 'inventory-transfer' ||
                 view === 'inventory-adjust' ||
                 view === 'inventory-waste' ||
@@ -835,32 +890,60 @@ export default function App({
                   </button>
                   {groupOpen && !sidebarCollapsed && (
                     <div className="side-nav-sub" role="group" aria-label={`${label} sections`}>
-                      {visibleChildren.map(({ id: childId, label: childLabel, icon: ChildIcon, count: childCount }) => (
-                        <button
-                          type="button"
-                          key={childId}
-                          className={!showAddItem && !editingItem && view === childId ? 'active' : ''}
-                          onClick={() => {
-                            setShowAddItem(false)
-                            setEditingItem(null)
-                            if (id === 'inventory') openOnlyNavGroup('inventory')
-                            else if (id === 'catalog') openOnlyNavGroup('catalog')
-                            else if (id === 'orders') openOnlyNavGroup('orders')
-                            else if (id === 'operations') openOnlyNavGroup('operations')
-                            else if (id === 'floor-plan') openOnlyNavGroup('floor-plan')
-                            setView(childId)
-                            setShowMobileNav(false)
-                          }}
-                        >
-                          <ChildIcon size={15} strokeWidth={1.15} />
-                          <span style={{ flex: 1 }}>{childLabel}</span>
-                          {typeof childCount === 'number' ? (
-                            <Badge variant="secondary" className="h-4 min-w-4 px-1 text-[10px]">
-                              {childCount}
-                            </Badge>
-                          ) : null}
-                        </button>
-                      ))}
+                      {visibleChildren.map(({ id: childId, label: childLabel, icon: ChildIcon, count: childCount, sub }) => {
+                        const stockSubActive =
+                          Boolean(sub?.some((s) => s.id === view))
+                        const childIsActive =
+                          !showAddItem && !editingItem && (view === childId || stockSubActive)
+                        return (
+                          <div key={childId} className="side-nav-sub-item">
+                            <button
+                              type="button"
+                              className={childIsActive && view === childId ? 'active' : childIsActive ? 'active-parent' : ''}
+                              onClick={() => {
+                                setShowAddItem(false)
+                                setEditingItem(null)
+                                if (id === 'inventory') openOnlyNavGroup('inventory')
+                                else if (id === 'catalog') openOnlyNavGroup('catalog')
+                                else if (id === 'orders') openOnlyNavGroup('orders')
+                                else if (id === 'operations') openOnlyNavGroup('operations')
+                                else if (id === 'floor-plan') openOnlyNavGroup('floor-plan')
+                                setView(childId)
+                                setShowMobileNav(false)
+                              }}
+                            >
+                              <ChildIcon size={15} strokeWidth={1.15} />
+                              <span style={{ flex: 1 }}>{childLabel}</span>
+                              {typeof childCount === 'number' ? (
+                                <Badge variant="secondary" className="h-4 min-w-4 px-1 text-[10px]">
+                                  {childCount}
+                                </Badge>
+                              ) : null}
+                            </button>
+                            {sub?.length ? (
+                              <div className="side-nav-nested" role="group" aria-label={`${childLabel} sections`}>
+                                {sub.map(({ id: subId, label: subLabel, icon: SubIcon }) => (
+                                  <button
+                                    type="button"
+                                    key={subId}
+                                    className={!showAddItem && !editingItem && view === subId ? 'active' : ''}
+                                    onClick={() => {
+                                      setShowAddItem(false)
+                                      setEditingItem(null)
+                                      openOnlyNavGroup('inventory')
+                                      setView(subId)
+                                      setShowMobileNav(false)
+                                    }}
+                                  >
+                                    <SubIcon size={13} strokeWidth={1.15} />
+                                    <span style={{ flex: 1 }}>{subLabel}</span>
+                                  </button>
+                                ))}
+                              </div>
+                            ) : null}
+                          </div>
+                        )
+                      })}
                     </div>
                   )}
 
@@ -937,7 +1020,9 @@ export default function App({
               {!editingItem && !showAddItem && view === 'catalog-food' && 'Merchant · Catalog · Food'}
               {!editingItem && !showAddItem && view === 'catalog-rooms' && 'Merchant · Catalog · Rooms'}
               {!editingItem && !showAddItem && view === 'catalog-booked' && 'Merchant · Booked rooms'}
-              {!editingItem && !showAddItem && view === 'inventory' && 'Merchant · Inventory'}
+              {!editingItem && !showAddItem && view === 'inventory' && 'Merchant · Inventory · Stock'}
+              {!editingItem && !showAddItem && view === 'inventory-recipes' && 'Merchant · Inventory · Recipes'}
+              {!editingItem && !showAddItem && view === 'inventory-movements' && 'Merchant · Inventory · Movements'}
               {!editingItem && !showAddItem && view === 'inventory-transfer' && 'Merchant · Inventory · Transfer'}
               {!editingItem && !showAddItem && view === 'inventory-adjust' && 'Merchant · Inventory · Adjust'}
               {!editingItem && !showAddItem && view === 'inventory-waste' && 'Merchant · Inventory · Waste'}
@@ -961,7 +1046,9 @@ export default function App({
               {!editingItem && !showAddItem && view === 'catalog-food' && 'Food catalog'}
               {!editingItem && !showAddItem && view === 'catalog-rooms' && 'Rooms & suites'}
               {!editingItem && !showAddItem && view === 'catalog-booked' && 'Booked rooms'}
-              {!editingItem && !showAddItem && view === 'inventory' && 'Inventory'}
+              {!editingItem && !showAddItem && view === 'inventory' && 'Stock'}
+              {!editingItem && !showAddItem && view === 'inventory-recipes' && 'Recipes'}
+              {!editingItem && !showAddItem && view === 'inventory-movements' && 'Movements'}
               {!editingItem && !showAddItem && view === 'inventory-transfer' && 'Transfer'}
               {!editingItem && !showAddItem && view === 'inventory-adjust' && 'Adjust'}
               {!editingItem && !showAddItem && view === 'inventory-waste' && 'Waste'}
@@ -1011,8 +1098,8 @@ export default function App({
                 Add item
               </Button>
             )}
-            {/* Inventory toolbar — search + add ingredient, visible only on inventory view */}
-            {view === 'inventory' && !invShowAdd && invTab !== 'recipes' && (
+            {/* Inventory toolbar — search + add ingredient */}
+            {isInventoryStockView && !invShowAdd && invTab !== 'recipes' && (
               <div className="relative">
                 <Search className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground" />
                 <Input
@@ -1029,9 +1116,9 @@ export default function App({
                 />
               </div>
             )}
-            {view === 'inventory' && invTab === 'stock' && (
+            {view === 'inventory' && (
               <Button type="button" size="sm" className="h-8" onClick={() => setInvShowAdd((v) => !v)}>
-                {invShowAdd ? 'Cancel' : <><Plus className="size-3.5" />Add ingredient</>}
+                {invShowAdd ? 'Cancel' : <><Plus className="size-3.5" />Add ingredient / product</>}
               </Button>
             )}
             {/* Dark mode toggle */}
@@ -1210,6 +1297,7 @@ export default function App({
                     setShowAddItem(false)
                     setEditingItem(item)
                   }}
+                  onAddCategory={handleAddCategory}
                   Sparkline={Sparkline}
                   initialSection={
                     view === 'catalog-rooms' ? 'lodging'
@@ -1223,22 +1311,25 @@ export default function App({
 
             {view === 'catalog-booked' && isHotelBusiness(business.type) && (
               <div className="page-content">
-                <BookedRoomsTab businessId={business.id} />
+                <BookedRoomsTab
+                  businessId={business.id}
+                  refreshKey={bookedRoomsRefreshKey}
+                  onRoomsChanged={() => void refreshBusiness(business.id)}
+                />
               </div>
             )}
 
-            {view === 'inventory' && (
+            {isInventoryStockView && (
               <div className="page-content">
                 <InventoryPage
                   businessId={business.id}
                   catalogItems={business.items ?? []}
                   tab={invTab}
-                  onTabChange={setInvTab}
                   search={invSearch}
                   onSearchChange={setInvSearch}
                   movementSearch={invMovementSearch}
                   onMovementSearchChange={setInvMovementSearch}
-                  showAdd={invShowAdd}
+                  showAdd={view === 'inventory' ? invShowAdd : false}
                   onShowAddChange={setInvShowAdd}
                 />
               </div>

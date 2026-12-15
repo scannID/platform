@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Building2, Clock3, MapPin, Phone, Plus, Store, TimerReset } from 'lucide-react'
 import { toast } from 'sonner'
+import { PaginationBar } from '../components/PaginationBar'
+import { usePagination } from '../hooks/usePagination'
 import { operationsApi, type Branch, type OperationsSettings } from '../api/operations'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -85,6 +87,7 @@ export function OperationsHub({
   const [tab, setTab] = useState<OperationsTab>('roles')
   const [settings, setSettings] = useState<OperationsSettings | null>(null)
   const [branches, setBranches] = useState<Branch[]>([])
+  const branchesPg = usePagination(branches, { initialPageSize: 10 })
   const [branchName, setBranchName] = useState('')
   const [branchLabel, setBranchLabel] = useState('')
   const [branchAddress, setBranchAddress] = useState('')
@@ -378,7 +381,7 @@ export function OperationsHub({
                     <p>No branches loaded yet.</p>
                   </div>
                 ) : (
-                  branches.map((branch) => (
+                  branchesPg.pageItems.map((branch) => (
                     <article
                       key={branch.id}
                       className={`branches-card${branch.primary ? ' branches-card--primary' : ''}`}
@@ -435,6 +438,7 @@ export function OperationsHub({
                   ))
                 )}
               </div>
+              <PaginationBar pagination={branchesPg} hideWhenEmpty={false} />
 
               <div className="branches-create">
                 <div className="branches-create-head">

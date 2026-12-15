@@ -12,6 +12,8 @@ import {
   fieldSelectWrapStyle,
   selectChevronStyle,
 } from './styles'
+import { PaginationBar } from '../../components/PaginationBar'
+import { usePagination } from '../../hooks/usePagination'
 import { CenteredDanceLoader, EmptyState, errMsg, PageHeader, PropertySelect, type PropertyOption } from './opsShared'
 
 export function AccountingTab({
@@ -77,6 +79,11 @@ export function AccountingTab({
   useEffect(() => {
     void load()
   }, [load])
+
+  const entriesPg = usePagination(entries, {
+    initialPageSize: 10,
+    resetKey: `${propertyId}|${range}|${entries.length}`,
+  })
 
   async function handleAddExpense(e: FormEvent) {
     e.preventDefault()
@@ -201,7 +208,7 @@ export function AccountingTab({
               </div>
             ) : (
               <div style={{ display: 'grid' }}>
-                {entries.map((row) => (
+                {entriesPg.pageItems.map((row) => (
                   <div
                     key={row.id}
                     style={{
@@ -233,6 +240,7 @@ export function AccountingTab({
                 ))}
               </div>
             )}
+            <PaginationBar pagination={entriesPg} hideWhenEmpty={false} />
           </div>
         </div>
       )}

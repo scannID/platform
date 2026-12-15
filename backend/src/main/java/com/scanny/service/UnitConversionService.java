@@ -1,10 +1,13 @@
 package com.scanny.service;
 
+import com.scanny.entity.UnitConversion;
 import com.scanny.exception.ApiException;
 import com.scanny.repository.UnitConversionRepository;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -27,23 +30,50 @@ import java.util.Set;
  *   INSERT INTO unit_conversions (business_id, from_unit, to_unit, factor)
  *   VALUES ('BIZ-123', 'pcs', 'bird', 0.1667);
  *
- * The merchant UI for managing custom conversions is in
- * Inventory → Stock (to be added).
+ * Merchants can also set conversions inline when assigning recipes
+ * (e.g. matooke stocked as bunch, recipe uses pcs: 1 bunch = 25 pcs).
  */
 @Service
 public class UnitConversionService {
 
     // Static fallback — used when DB is unavailable or for same-family core units.
-    private static final Map<String, BigDecimal> STATIC_FACTORS = Map.of(
-        "kg:g",   new BigDecimal("1000"),
-        "g:kg",   new BigDecimal("0.001"),
-        "L:ml",   new BigDecimal("1000"),
-        "ml:L",   new BigDecimal("0.001")
+    private static final Map<String, BigDecimal> STATIC_FACTORS = buildStaticFactors();
+
+    private static final Set<String> MASS_UNITS = Set.of("kg", "g");
+    private static final Set<String> VOLUME_UNITS = Set.of("L", "ml", "cl", "tbsp", "tsp");
+    private static final Set<String> COUNT_UNITS = Set.of(
+            "pcs", "portion", "bottle", "can", "crate", "pack", "case",
+            "dozen", "bag", "bunch", "scoop", "shot", "glass", "cup"
     );
 
-    private static final Set<String> MASS_UNITS   = Set.of("kg", "g");
-    private static final Set<String> VOLUME_UNITS = Set.of("L", "ml");
-    private static final Set<String> COUNT_UNITS  = Set.of("pcs", "portion");
+    private static Map<String, BigDecimal> buildStaticFactors() {
+        Map<String, BigDecimal> m = new HashMap<>();
+        m.put("kg:g", new BigDecimal("1000"));
+        m.put("g:kg", new BigDecimal("0.001"));
+        m.put("L:ml", new BigDecimal("1000"));
+        m.put("ml:L", new BigDecimal("0.001"));
+        m.put("L:cl", new BigDecimal("100"));
+        m.put("cl:L", new BigDecimal("0.01"));
+        m.put("ml:cl", new BigDecimal("0.1"));
+        m.put("cl:ml", new BigDecimal("10"));
+        m.put("tbsp:ml", new BigDecimal("15"));
+        m.put("ml:tbsp", new BigDecimal("0.06666667"));
+        m.put("tsp:ml", new BigDecimal("5"));
+        m.put("ml:tsp", new BigDecimal("0.2"));
+        m.put("tbsp:tsp", new BigDecimal("3"));
+        m.put("tsp:tbsp", new BigDecimal("0.33333333"));
+        m.put("L:tbsp", new BigDecimal("66.66666667"));
+        m.put("tbsp:L", new BigDecimal("0.015"));
+        m.put("L:tsp", new BigDecimal("200"));
+        m.put("tsp:L", new BigDecimal("0.005"));
+        m.put("cl:tbsp", new BigDecimal("6.66666667"));
+        m.put("tbsp:cl", new BigDecimal("0.15"));
+        m.put("cl:tsp", new BigDecimal("20"));
+        m.put("tsp:cl", new BigDecimal("0.05"));
+        m.put("dozen:pcs", new BigDecimal("12"));
+        m.put("pcs:dozen", new BigDecimal("0.08333333"));
+        return Map.copyOf(m);
+    }
 
     private final UnitConversionRepository conversionRepository;
 
@@ -100,9 +130,9 @@ public class UnitConversionService {
         if (sameFamilyBuiltin(fu, tu)) return;
 
         throw new ApiException(400,
-            "No conversion defined from '" + fu + "' to '" + tu + "'. " +
-            "Units must be in the same family (mass: kg/g, volume: L/ml) " +
-            "or you can add a custom conversion in Inventory settings.");
+            "No conversion defined from '" + fu + "' to '" + tu + "'. "
+            + "In the recipe, set how many '" + fu + "' equal 1 '" + tu + "' "
+            + "(e.g. matooke: 1 bunch = 25 pcs), or use the same unit as stock.");
     }
 
     /** Overload without businessId. */
@@ -142,6 +172,53 @@ public class UnitConversionService {
         return estimateCost(lineQty, lineUnit, ingredientUnit, avgUnitCost, null);
     }
 
+    /** Public factor lookup (null when undefined). */
+    public BigDecimal findFactor(String fromUnit, String toUnit, String businessId) {
+        if (fromUnit == null || toUnit == null) return null;
+        if (fromUnit.equalsIgnoreCase(toUnit)) return BigDecimal.ONE;
+        return resolveFactor(fromUnit.trim(), toUnit.trim(), businessId);
+    }
+
+    /**
+     * Upsert a business-specific pair: {@code 1 fromUnit = factor toUnit},
+     * and the inverse {@code 1 toUnit = 1/factor fromUnit}.
+     * Example: fromUnit=bunch, toUnit=pcs, factor=25 → 1 bunch = 25 pcs.
+     */
+    @Transactional
+    public void upsertBusinessPair(String businessId, String fromUnit, String toUnit, BigDecimal factor) {
+        if (businessId == null || businessId.isBlank()) {
+            throw new ApiException(400, "businessId is required for custom conversions.");
+        }
+        if (fromUnit == null || toUnit == null || fromUnit.isBlank() || toUnit.isBlank()) {
+            throw new ApiException(400, "Both units are required.");
+        }
+        String from = fromUnit.trim();
+        String to = toUnit.trim();
+        if (from.equalsIgnoreCase(to)) return;
+        if (factor == null || factor.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new ApiException(400, "Conversion factor must be greater than zero.");
+        }
+        BigDecimal forward = factor.setScale(8, RoundingMode.HALF_UP);
+        BigDecimal inverse = BigDecimal.ONE.divide(forward, 8, RoundingMode.HALF_UP);
+        saveBusinessRow(businessId, from, to, forward);
+        saveBusinessRow(businessId, to, from, inverse);
+    }
+
+    private void saveBusinessRow(String businessId, String fromUnit, String toUnit, BigDecimal factor) {
+        UnitConversion row = conversionRepository
+                .findByBusinessIdAndFromUnitAndToUnit(businessId, fromUnit, toUnit)
+                .orElseGet(UnitConversion::new);
+        row.setBusinessId(businessId);
+        row.setFromUnit(fromUnit);
+        row.setToUnit(toUnit);
+        row.setFactor(factor);
+        conversionRepository.save(row);
+    }
+
+    public List<UnitConversion> listForBusiness(String businessId) {
+        return conversionRepository.findAllForBusiness(businessId != null ? businessId : "");
+    }
+
     // ── Internal ──────────────────────────────────────────────────────────────
 
     /**
@@ -169,8 +246,16 @@ public class UnitConversionService {
     }
 
     private boolean sameFamilyBuiltin(String fu, String tu) {
-        return (MASS_UNITS.contains(fu)   && MASS_UNITS.contains(tu))   ||
-               (VOLUME_UNITS.contains(fu) && VOLUME_UNITS.contains(tu)) ||
-               (COUNT_UNITS.contains(fu)  && COUNT_UNITS.contains(tu));
+        if (MASS_UNITS.contains(fu) && MASS_UNITS.contains(tu)) return true;
+        if (VOLUME_UNITS.contains(fu) && VOLUME_UNITS.contains(tu)) return true;
+        // Count/pack units only match themselves, except dozen ↔ pcs.
+        if (COUNT_UNITS.contains(fu) && COUNT_UNITS.contains(tu)) {
+            if (fu.equalsIgnoreCase(tu)) return true;
+            boolean dozenPcs =
+                    (fu.equalsIgnoreCase("dozen") && tu.equalsIgnoreCase("pcs")) ||
+                    (fu.equalsIgnoreCase("pcs") && tu.equalsIgnoreCase("dozen"));
+            return dozenPcs;
+        }
+        return false;
     }
 }

@@ -67,6 +67,10 @@ public final class InventoryDtos {
             @Min(0) Integer avgUnitCost,
             BigDecimal qtyOnHand,
             BigDecimal lowStockThreshold,
+            /** Target on-hand level (optional). */
+            BigDecimal parLevel,
+            /** Suggested order qty when low (optional). */
+            BigDecimal reorderQty,
             @Size(max = 64) String sku
     ) {}
 
@@ -76,6 +80,8 @@ public final class InventoryDtos {
             @Size(max = 64) String category,
             @Min(0) Integer avgUnitCost,
             BigDecimal lowStockThreshold,
+            BigDecimal parLevel,
+            BigDecimal reorderQty,
             @Size(max = 64) String sku,
             Boolean active
     ) {}
@@ -118,8 +124,21 @@ public final class InventoryDtos {
     public record RecipeLineRequest(
             @NotBlank String ingredientId,
             @NotNull @DecimalMin(value = "0.0001") BigDecimal qtyPerSale,
-            /** Optional unit override — must be in same family as ingredient unit. Empty = use ingredient unit. */
-            @Size(max = 16) String lineUnit
+            /** Optional unit override — may differ from stock unit when a conversion exists/is supplied. */
+            @Size(max = 16) String lineUnit,
+            /**
+             * When recipe unit ≠ stock unit: how many {@code lineUnit} equal 1 stock unit.
+             * Example: matooke stocked as bunch, recipe uses pcs → 25 means 1 bunch = 25 pcs.
+             * Upserts a business-specific conversion before validating the line.
+             */
+            @DecimalMin(value = "0.0001") BigDecimal lineUnitsPerStockUnit
+    ) {}
+
+    public record UnitConversionResponse(
+            String fromUnit,
+            String toUnit,
+            BigDecimal factor,
+            boolean businessSpecific
     ) {}
 
     public record SetRecipeRequest(

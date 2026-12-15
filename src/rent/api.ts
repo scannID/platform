@@ -59,11 +59,21 @@ import type {
 
 // ── Base URL ──────────────────────────────────────────────────────────────────
 
+/** Same-origin `/api` on Vite LAN so phones don't need :4000 open (see client.ts). */
 function resolveBase(): string {
   if (typeof window !== 'undefined') {
-    const { protocol, hostname } = window.location
-    if (protocol === 'https:') return '/api'
-    return `${protocol}//${hostname}:4000/api`
+    const { protocol, port } = window.location
+    if (
+      protocol === 'https:'
+      || port === '5173'
+      || port === '5174'
+      || import.meta.env.DEV
+    ) {
+      return '/api'
+    }
+    const configured = String(import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')
+    if (configured) return configured
+    return `${protocol}//${window.location.hostname}:4000/api`
   }
   return import.meta.env.VITE_API_BASE_URL || 'http://localhost:4000/api'
 }

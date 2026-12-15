@@ -9,7 +9,7 @@ export default function AuditLogPage() {
   const [totalItems, setTotalItems] = useState(0)
   const pagination = useServerPagination({
     totalItems,
-    initialPageSize: 20,
+    initialPageSize: 10,
   })
   const { data, loading, error } = useAuditLog(pagination.page, pagination.pageSize)
   const events = data?.events ?? []

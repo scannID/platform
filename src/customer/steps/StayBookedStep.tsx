@@ -1,6 +1,6 @@
 import { BedDouble, CalendarCheck, ArrowRight, Loader2 } from 'lucide-react'
 import type { PaymentProvider, PaymentStatus } from '../payments'
-import { currency, usdEquiv } from '../utils'
+import { currency } from '../utils'
 
 export function StayBookedStep({
   businessName,
@@ -114,10 +114,7 @@ export function StayBookedStep({
           )}
           <div style={{ fontFamily: 'monospace', fontSize: 12, color: 'var(--muted-foreground)' }}>
             {orderId} ·{' '}
-            <strong style={{ color: 'var(--foreground)' }}>
-              {currency(total)}
-              {usdEquiv(total) ? <span className="cm-usd">{usdEquiv(total)}</span> : null}
-            </strong>
+            <strong style={{ color: 'var(--foreground)' }}>{currency(total)}</strong>
           </div>
         </div>
       )}

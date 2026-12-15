@@ -12,7 +12,7 @@ export default function QRActivityPage() {
   const summary = data?.summary
   const hourly = data?.hourly ?? []
   const topCodes = data?.topCodes ?? []
-  const codesPagination = usePagination(topCodes, { initialPageSize: 20 })
+  const codesPagination = usePagination(topCodes, { initialPageSize: 10 })
 
   // TODO: Add rent property scan data hook
   // const { data: rentData, loading: rentLoading, error: rentError } = useRentQrActivity()

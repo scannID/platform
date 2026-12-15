@@ -20,6 +20,8 @@ import {
   type PurchaseOrder, type PurchaseOrderStatus,
   type Supplier, type Ingredient, type ReorderSuggestion, type IngredientBatch,
 } from '../api/inventory'
+import { PaginationBar } from '../components/PaginationBar'
+import { usePagination } from '../hooks/usePagination'
 
 const STATUS_BADGE: Record<PurchaseOrderStatus, string> = {
   DRAFT: 'inv-badge-muted',
@@ -86,6 +88,10 @@ export function PurchaseOrdersPage({
   }, [businessId])
 
   useEffect(() => { void load() }, [load])
+
+  const ordersPg = usePagination(orders, { initialPageSize: 10, resetKey: orders.length })
+  const suggestionsPg = usePagination(suggestions, { initialPageSize: 10, resetKey: suggestions.length })
+  const batchesPg = usePagination(batches, { initialPageSize: 10, resetKey: batches.length })
 
   async function handleCreate() {
     const validLines = newLines.filter(l => l.ingredientId && Number(l.qtyOrdered) > 0)
@@ -221,7 +227,7 @@ export function PurchaseOrdersPage({
                       No purchase orders yet. Create one to track supplier deliveries.
                     </TableCell>
                   </TableRow>
-                ) : orders.map(po => (
+                ) : ordersPg.pageItems.map(po => (
                   <TableRow key={po.id} className={`cursor-pointer ${selected?.id === po.id ? 'bg-muted/50' : ''}`}
                     onClick={() => setSelected(po)}>
                     <TableCell className="font-mono text-xs">{po.id}</TableCell>
@@ -246,6 +252,7 @@ export function PurchaseOrdersPage({
                 ))}
               </TableBody>
             </Table>
+            <PaginationBar pagination={ordersPg} hideWhenEmpty={false} />
           </div>
 
           {/* PO detail panel */}
@@ -321,7 +328,7 @@ export function PurchaseOrdersPage({
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {suggestions.map(s => (
+                    {suggestionsPg.pageItems.map(s => (
                       <TableRow key={s.ingredientId}>
                         <TableCell>
                           <div className="flex items-center gap-1.5">
@@ -345,6 +352,7 @@ export function PurchaseOrdersPage({
                     ))}
                   </TableBody>
                 </Table>
+                <PaginationBar pagination={suggestionsPg} hideWhenEmpty={false} />
               </div>
             </>
           )}
@@ -371,7 +379,7 @@ export function PurchaseOrdersPage({
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {batches.map(b => (
+                  {batchesPg.pageItems.map(b => (
                     <TableRow key={b.id}
                       className={b.expired ? 'inv-row-danger' : b.expiringSoon ? 'inv-row-warn' : ''}>
                       <TableCell className="font-medium">{b.ingredientName}</TableCell>
@@ -393,6 +401,7 @@ export function PurchaseOrdersPage({
                   ))}
                 </TableBody>
               </Table>
+              <PaginationBar pagination={batchesPg} hideWhenEmpty={false} />
             </div>
           )}
         </div>

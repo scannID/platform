@@ -47,7 +47,7 @@ public class CatalogController {
             return Map.of("items", catalogService.getCatalogItems(businessId));
         }
         int safePage = page != null ? page : 1;
-        int safeSize = size != null ? size : 20;
+        int safeSize = size != null ? size : 10;
         return catalogService.getCatalogItemsPaged(businessId, safePage, safeSize, search, category, available, lodging);
     }
 

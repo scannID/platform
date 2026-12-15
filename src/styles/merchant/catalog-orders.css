@@ -52,6 +52,50 @@
   opacity: 0.85;
 }
 
+.side-nav-sub-item {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+/* Soft highlight when a nested Stock child (Recipes / Movements) is active */
+.side-nav-sub button.active-parent {
+  color: var(--sidebar-foreground);
+  background: transparent;
+  font-weight: 600;
+}
+
+/* Nested under Stock — smaller, further indented, not peer “major” items */
+.side-nav-nested {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin: 0 0 2px 10px;
+  padding: 1px 0 2px 10px;
+  border-left: 1px solid color-mix(in oklab, var(--sidebar-border) 70%, transparent);
+}
+
+.side-nav-nested button {
+  padding: 4px 8px;
+  font-size: 11px;
+  font-weight: 450;
+  color: var(--muted-foreground);
+  opacity: 0.92;
+}
+
+.side-nav-nested button:hover {
+  opacity: 1;
+}
+
+.side-nav-nested button.active {
+  font-weight: 600;
+  opacity: 1;
+}
+
+.side-nav-nested button svg {
+  opacity: 0.75;
+}
+
 .side-nav button {
   position: relative;
   display: flex;

@@ -18,7 +18,7 @@ public class AdminMerchantsController {
     @GetMapping
     public AdminMerchantDtos.MerchantsListResponse listMerchants(
         @RequestParam(defaultValue = "1") int page,
-        @RequestParam(defaultValue = "20") int limit,
+        @RequestParam(defaultValue = "10") int limit,
         @RequestParam(required = false) String search,
         @RequestParam(required = false) String status,
         @RequestParam(required = false) String type
@@ -46,7 +46,7 @@ public class AdminMerchantsController {
     public AdminMerchantDtos.MerchantOrdersResponse getMerchantOrders(
         @PathVariable String merchantId,
         @RequestParam(defaultValue = "1") int page,
-        @RequestParam(defaultValue = "20") int limit
+        @RequestParam(defaultValue = "10") int limit
     ) {
         return adminMerchantsService.getMerchantOrders(merchantId, page, limit);
     }
@@ -56,7 +56,7 @@ public class AdminMerchantsController {
     public AdminMerchantDtos.MerchantPaymentsResponse getMerchantPayments(
         @PathVariable String merchantId,
         @RequestParam(defaultValue = "1") int page,
-        @RequestParam(defaultValue = "20") int limit
+        @RequestParam(defaultValue = "10") int limit
     ) {
         return adminMerchantsService.getMerchantPayments(merchantId, page, limit);
     }
@@ -66,7 +66,7 @@ public class AdminMerchantsController {
     public AdminMerchantDtos.MerchantScansResponse getMerchantScans(
         @PathVariable String merchantId,
         @RequestParam(defaultValue = "1") int page,
-        @RequestParam(defaultValue = "20") int limit
+        @RequestParam(defaultValue = "10") int limit
     ) {
         return adminMerchantsService.getMerchantScans(merchantId, page, limit);
     }
