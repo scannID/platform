@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   AlertCircle,
   ArrowDownToLine,
@@ -111,74 +111,179 @@ function MoneyRow({
   )
 }
 
-/** Responsive daily-net sparkline — fills container width on resize. */
-function DailyNetChart({ labels, values }: { labels: string[]; values: number[] }) {
-  const wrapRef = useRef<HTMLDivElement | null>(null)
-  const [width, setWidth] = useState(0)
+/** Parse "YYYY-MM-DD" as a local calendar date (no UTC shift). */
+function parseLocalDate(iso: string): Date {
+  const [y, m, d] = iso.split('-').map(Number)
+  return new Date(y, (m || 1) - 1, d || 1)
+}
 
-  useEffect(() => {
-    const el = wrapRef.current
-    if (!el) return
-    const update = () => setWidth(el.clientWidth)
-    update()
-    const ro = new ResizeObserver(update)
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [])
+function startOfToday(): Date {
+  const n = new Date()
+  return new Date(n.getFullYear(), n.getMonth(), n.getDate())
+}
 
-  const paths = useMemo(() => {
-    if (values.length < 2 || width < 40) return null
-    const max = Math.max(...values, 1)
-    const H = 72
-    const PAD_X = 4
-    const PAD_Y = 6
-    const innerW = Math.max(width - PAD_X * 2, 1)
-    const pts: [number, number][] = values.map((v, i) => [
-      PAD_X + (i / (values.length - 1)) * innerW,
-      H - PAD_Y - (v / max) * (H - PAD_Y * 2),
-    ])
-    let line = `M${pts[0][0]},${pts[0][1]}`
-    for (let i = 1; i < pts.length; i++) {
-      const mx = (pts[i - 1][0] + pts[i][0]) / 2
-      line += ` C${mx},${pts[i - 1][1]} ${mx},${pts[i][1]} ${pts[i][0]},${pts[i][1]}`
+function addDays(d: Date, n: number): Date {
+  const x = new Date(d)
+  x.setDate(x.getDate() + n)
+  return x
+}
+
+const DAY_MS = 86_400_000
+function diffDays(a: Date, b: Date) {
+  return Math.round((a.getTime() - b.getTime()) / DAY_MS)
+}
+
+/** How many trailing days to request so the selected range is fully covered (API clamps to 7–365). */
+function chartDaysToFetch(range: DateRange, fromStr?: string): number {
+  if (range === 'today') return 7
+  if (!fromStr) return 365
+  const back = diffDays(startOfToday(), parseLocalDate(fromStr)) + 1
+  return Math.min(365, Math.max(7, back))
+}
+
+interface ChartData {
+  labels: string[]
+  values: number[]
+  orders: number[]
+  /** days covered by each bar (1 = daily, 7 = weekly) */
+  bucket: number
+  /** total calendar days in the chart */
+  days: number
+  /** true when "Today" was picked and we show the last week for context */
+  context: boolean
+}
+
+/** Trim the trailing-days series to the selected range, and group into weeks when it gets long. */
+function buildChartData(
+  series: AccountingDailyRevenueSeries,
+  range: DateRange,
+  fromStr: string | undefined,
+  toStr: string | undefined,
+): ChartData {
+  const len = series.labels.length
+  const today = startOfToday()
+  const firstDay = addDays(today, -(len - 1))
+  let lo = 0
+  let hi = len - 1
+  const context = range === 'today'
+
+  if (!context) {
+    if (fromStr) lo = Math.max(0, diffDays(parseLocalDate(fromStr), firstDay))
+    if (toStr) hi = Math.min(len - 1, diffDays(parseLocalDate(toStr), firstDay))
+  }
+  if (hi < lo) hi = lo
+
+  let labels = series.labels.slice(lo, hi + 1)
+  let values = series.netRevenue.slice(lo, hi + 1)
+  let orders = series.orderCount.slice(lo, hi + 1)
+
+  // "All time": start at the first day that has any sales (keep at least a week).
+  if (range === 'all' || (!fromStr && range === 'custom')) {
+    const firstSale = values.findIndex((v) => v !== 0)
+    const keepFrom = firstSale < 0 ? 0 : Math.min(firstSale, Math.max(0, values.length - 7))
+    labels = labels.slice(keepFrom)
+    values = values.slice(keepFrom)
+    orders = orders.slice(keepFrom)
+  }
+
+  const days = values.length
+  let bucket = 1
+  if (days > 120) {
+    bucket = 7
+    const gl: string[] = []
+    const gv: number[] = []
+    const go: number[] = []
+    for (let i = 0; i < days; i += bucket) {
+      gl.push(`Week of ${labels[i]}`)
+      gv.push(values.slice(i, i + bucket).reduce((a, b) => a + b, 0))
+      go.push(orders.slice(i, i + bucket).reduce((a, b) => a + b, 0))
     }
-    const area = `${line} L${pts[pts.length - 1][0]},${H} L${pts[0][0]},${H} Z`
-    return { line, area, H, last: pts[pts.length - 1] }
-  }, [values, width])
+    labels = gl
+    values = gv
+    orders = go
+  }
+  return { labels, values, orders, bucket, days, context }
+}
+
+/** Take-home sales as plain bars for whatever range is selected, with a short "what am I looking at" summary. */
+function DailyNetChart({ data, periodLabel }: { data: ChartData; periodLabel: string }) {
+  const { labels, values, orders, bucket, context } = data
+  const unit = bucket === 7 ? 'week' : 'day'
+
+  const stats = useMemo(() => {
+    const total = values.reduce((a, b) => a + b, 0)
+    const max = Math.max(...values, 0)
+    const bestIdx = max > 0 ? values.indexOf(max) : -1
+    const activeBars = values.filter((v) => v > 0).length
+    return { total, max, bestIdx, activeBars, avg: values.length ? total / values.length : 0 }
+  }, [values])
+
+  if (values.length === 0) return null
+
+  const totalLabel = context ? 'Total, last 7 days' : `Total, ${periodLabel.toLowerCase()}`
+  const gap = values.length > 90 ? 0 : values.length > 45 ? 1 : 2
 
   return (
-    <div className="acct-chart" ref={wrapRef}>
-      {paths ? (
-        <svg
-          className="acct-chart-svg"
-          width={width}
-          height={paths.H}
-          viewBox={`0 0 ${width} ${paths.H}`}
-          preserveAspectRatio="none"
-          role="img"
-          aria-label={`Daily net revenue from ${labels[0]} to ${labels[labels.length - 1]}`}
-        >
-          <defs>
-            <linearGradient id="acct-daily-fill" x1="0" x2="0" y1="0" y2="1">
-              <stop offset="0%" stopColor="currentColor" stopOpacity="0.3" />
-              <stop offset="100%" stopColor="currentColor" stopOpacity="0" />
-            </linearGradient>
-          </defs>
-          <path d={paths.area} fill="url(#acct-daily-fill)" />
-          <path
-            d={paths.line}
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            vectorEffect="non-scaling-stroke"
-          />
-          <circle cx={paths.last[0]} cy={paths.last[1]} r="3.5" fill="currentColor" />
-        </svg>
-      ) : (
-        <div className="acct-chart-placeholder" aria-hidden />
-      )}
+    <div className="acct-chart">
+      <p className="acct-chart-explain">
+        {context
+          ? 'Today is the last bar, shown next to the previous 6 days so you can compare. '
+          : `Each bar is one ${unit}${bucket === 7 ? ' (this range is long, so days are grouped into weeks)' : ''}. `}
+        A taller bar means you took home more from sales that {unit} (after fees). Hover a bar for the exact amount.
+      </p>
+
+      <div className="acct-chart-stats">
+        <div>
+          <span>{totalLabel}</span>
+          <strong>{currency(stats.total)}</strong>
+        </div>
+        <div>
+          <span>{bucket === 7 ? 'Best week' : 'Best day'}</span>
+          <strong>{stats.bestIdx >= 0 ? currency(stats.max) : '—'}</strong>
+          <em>{stats.bestIdx >= 0 ? labels[stats.bestIdx] : 'No sales yet'}</em>
+        </div>
+        <div>
+          <span>Average per {unit}</span>
+          <strong>{currency(Math.round(stats.avg))}</strong>
+          <em>{stats.activeBars} of {values.length} {unit}s with sales</em>
+        </div>
+      </div>
+
+      <div
+        className="acct-chart-plot"
+        role="img"
+        aria-label={`Take-home sales per ${unit}, ${labels[0]} to ${labels[labels.length - 1]}`}
+      >
+        <div className="acct-chart-axis">
+          <span>{currency(stats.max)}</span>
+          <span>{currency(Math.round(stats.max / 2))}</span>
+          <span>0</span>
+        </div>
+        <div className="acct-chart-bars" style={{ gap }}>
+          {values.map((v, i) => {
+            const pct = stats.max > 0 ? (v / stats.max) * 100 : 0
+            const n = orders[i]
+            const isLast = context && i === values.length - 1
+            return (
+              <div
+                key={`${labels[i]}-${i}`}
+                className="acct-chart-col"
+                title={`${labels[i]}${isLast ? ' (today)' : ''}: ${v > 0 ? currency(v) : 'no sales'}${n ? ` · ${n} order${n === 1 ? '' : 's'}` : ''}`}
+              >
+                <span
+                  className={`acct-chart-bar${i === stats.bestIdx || isLast ? ' is-best' : ''}${v <= 0 ? ' is-empty' : ''}`}
+                  style={{ height: v > 0 ? `${Math.max(pct, 4)}%` : '2px' }}
+                />
+              </div>
+            )
+          })}
+        </div>
+      </div>
+      <div className="acct-chart-dates">
+        <span>{labels[0]}</span>
+        {labels.length > 2 && <span>{labels[Math.floor((labels.length - 1) / 2)]}</span>}
+        <span>{labels[labels.length - 1]}</span>
+      </div>
     </div>
   )
 }
@@ -215,12 +320,12 @@ export function AccountingPage({ businessId, refreshKey = 0 }: { businessId: str
       setSummaryLoading(false)
     }
     try {
-      const srv = await scannyApi.accounting.getDailyRevenue(businessId, 30, tz)
+      const srv = await scannyApi.accounting.getDailyRevenue(businessId, chartDaysToFetch(range, fromStr), tz)
       setSeries(srv)
     } catch {
-      // optional chart
+      setSeries(null) // optional chart; never show another range's data
     }
-  }, [businessId, fromStr, toStr, refreshKey]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [businessId, range, fromStr, toStr, refreshKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const fetchLedger = useCallback(async () => {
     if (!businessId) return
@@ -254,6 +359,10 @@ export function AccountingPage({ businessId, refreshKey = 0 }: { businessId: str
   const canPrev = ledgerPage > 0
   const canNext = ledgerPage < totalLedgerPages - 1
   const rangeLabel = RANGES.find((r) => r.key === range)?.label ?? range
+  const chartData = useMemo(
+    () => (series ? buildChartData(series, range, fromStr, toStr) : null),
+    [series, range, fromStr, toStr],
+  )
 
   return (
     <section className="acct-page" style={{ fontFamily: FONT }}>
@@ -363,7 +472,7 @@ export function AccountingPage({ businessId, refreshKey = 0 }: { businessId: str
           <div className="acct-side">
             <div className="acct-panel">
               <div className="acct-panel-head">
-                <h3>Fee split</h3>
+                <h3>Fee split · {rangeLabel}</h3>
                 <span>{currency(summary.totalServiceFees)}</span>
               </div>
               <div className="acct-fee-bars">
@@ -394,13 +503,13 @@ export function AccountingPage({ businessId, refreshKey = 0 }: { businessId: str
               )}
             </div>
 
-            {series && series.netRevenue.some((v) => v > 0) && (
+            {chartData && chartData.values.some((v) => v !== 0) && (
               <div className="acct-panel">
                 <div className="acct-panel-head">
-                  <h3>Daily net (30d)</h3>
-                  <span>{series.labels[0]} – {series.labels[series.labels.length - 1]}</span>
+                  <h3>{chartData.context ? 'Today & the past week' : `Your sales · ${rangeLabel}`}</h3>
+                  <span>{chartData.labels[0]} – {chartData.labels[chartData.labels.length - 1]}</span>
                 </div>
-                <DailyNetChart labels={series.labels} values={series.netRevenue} />
+                <DailyNetChart data={chartData} periodLabel={rangeLabel} />
               </div>
             )}
           </div>
@@ -410,7 +519,7 @@ export function AccountingPage({ businessId, refreshKey = 0 }: { businessId: str
       <div className="acct-ledger">
         <div className="acct-ledger-head">
           <div>
-            <h3>Transaction ledger</h3>
+            <h3>Transaction ledger · {rangeLabel}</h3>
             {ledger && <span>{ledger.totalEntries} entries</span>}
           </div>
           <div className="acct-ledger-filters">

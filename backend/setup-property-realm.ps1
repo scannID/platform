@@ -157,7 +157,7 @@ try {
   $realmBody = @{
     realm                  = $realm
     enabled                = $true
-    displayName            = 'Scanny Property'
+    displayName            = 'Koddly'
     loginWithEmailAllowed  = $true
     duplicateEmailsAllowed = $false
     resetPasswordAllowed   = $true

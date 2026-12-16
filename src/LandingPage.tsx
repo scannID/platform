@@ -34,9 +34,9 @@ export default function KoddlyLandingPage({
   }, [])
 
   usePageMeta({
-    title: 'Koddly — QR ordering, tickets & rent',
+    title: 'Koddly — Restaurants & Rent',
     description:
-      'One QR code for restaurants, event organisers, and landlords. Scan to order, buy tickets, or pay rent — all from one live dashboard.',
+      'One QR code for restaurants and landlords. Guests scan to order and pay; tenants scan to pay rent by mobile money — all tracked on one live dashboard.',
     canonicalPath: '/',
     suppressSuffix: true,
   })

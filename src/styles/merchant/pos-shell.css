@@ -1,4 +1,4 @@
-﻿/* ═══════════════════════════════════════════════════════════════════════════
+/* ═══════════════════════════════════════════════════════════════════════════
    POS — Point of Sale
    ══════════════════════════════════════════════════════════════════════════ */
 
@@ -1378,21 +1378,111 @@
   color: var(--acct-chart);
 }
 
-.acct-chart-svg {
+.acct-chart-explain {
+  margin: 0 0 10px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted-foreground);
+}
+
+.acct-chart-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.acct-chart-stats > div {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--acct-panel-wash);
+}
+
+.acct-chart-stats span {
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+
+.acct-chart-stats strong {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--foreground);
+}
+
+.acct-chart-stats em {
+  font-size: 11px;
+  font-style: normal;
+  color: var(--muted-foreground);
+}
+
+.acct-chart-plot {
+  display: flex;
+  gap: 8px;
+  height: 110px;
+}
+
+.acct-chart-axis {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-end;
+  width: 64px;
+  font-size: 10px;
+  line-height: 1;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+
+.acct-chart-bars {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  border-bottom: 1px solid var(--border);
+  background:
+    linear-gradient(to bottom, transparent calc(50% - 0.5px), var(--border) calc(50% - 0.5px), var(--border) calc(50% + 0.5px), transparent calc(50% + 0.5px));
+}
+
+.acct-chart-col {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: flex-end;
+  cursor: default;
+}
+
+.acct-chart-bar {
   display: block;
   width: 100%;
-  max-width: 100%;
-  height: 72px;
-  color: inherit;
+  border-radius: 3px 3px 0 0;
+  background: color-mix(in oklab, var(--acct-chart) 55%, transparent);
+  transition: background 120ms ease;
 }
 
-.acct-chart-placeholder {
-  width: 100%;
-  height: 72px;
-  border-radius: 8px;
-  background: color-mix(in oklab, var(--muted) 70%, transparent);
+.acct-chart-bar.is-best {
+  background: var(--acct-chart);
 }
 
+.acct-chart-bar.is-empty {
+  background: var(--border);
+}
+
+.acct-chart-col:hover .acct-chart-bar:not(.is-empty) {
+  background: var(--acct-chart);
+}
+
+.acct-chart-dates {
+  display: flex;
+  justify-content: space-between;
+  margin: 4px 0 0 0;
+  padding-left: 72px;
+  font-size: 10px;
+  color: var(--muted-foreground);
+}
 .acct-ledger-filters {
   display: flex;
   gap: 6px;
