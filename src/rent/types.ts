@@ -334,6 +334,33 @@ export interface InitiateRentPaymentResponse {
   amount: number
   currency: string
   periodLabel: string
+  /** Every period this payment covers (one entry for ordinary payments). */
+  periodLabels?: string[]
+}
+
+/** One rent period the tenant can still pay (GET /public/rent/pay/{token}/periods). */
+export interface PayablePeriod {
+  periodLabel: string
+  periodStart: string | null
+  dueDate: string | null
+  amount: number
+  outstanding: number
+  pending: number
+  status: 'OVERDUE' | 'UNPAID' | 'PARTIAL' | 'UPCOMING'
+  kind: 'ARREARS' | 'CURRENT' | 'ADVANCE'
+  payable: boolean
+  /** Month falls after the lease end — paying it renews the lease automatically. */
+  renewsLease: boolean
+}
+
+export interface PayablePeriodsResponse {
+  currency: string
+  periods: PayablePeriod[]
+  leaseEnd: string | null
+  leaseStatus: 'ACTIVE' | 'EXPIRED' | null
+  /** NOTICE = manager issued a notice to vacate; LAPSED = ended too long ago. Manager must step in. */
+  renewalBlocked: 'NOTICE' | 'LAPSED' | null
+  noticeEffectiveDate: string | null
 }
 
 /** Returned by GET /api/public/rent/payments/{ref} for frontend polling. */
@@ -471,6 +498,8 @@ export interface InitiateRentPaymentRequest {
   amount?: number
   /** When true, pays for the next period (advance payment). */
   payAhead?: boolean
+  /** Periods to settle in full with one payment (oldest first). Overrides amount/payAhead. */
+  periodLabels?: string[]
 }
 
 export interface UpdatePropertyRequest {
@@ -849,6 +878,12 @@ export interface DepositLedgerResponse {
   /** NONE | HELD | PARTIAL | REFUNDED */
   status: string
   entries: DepositLedgerEntry[]
+  /** Monthly rent on the current lease (0 when none). */
+  monthlyRent?: number
+  /** Months paid up front (rent months + 1 deposit month). */
+  monthsPaid?: number
+  /** monthlyRent × monthsPaid — everything handed over at assignment. */
+  totalPaid?: number
 }
 
 export interface DepositLedgerRequest {

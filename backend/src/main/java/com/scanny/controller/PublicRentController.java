@@ -200,6 +200,17 @@ public class PublicRentController {
     }
 
     /**
+     * Months the tenant can pay right now — unpaid past months, the running one and the
+     * next couple of months — so the pay page can show exactly what is being paid for.
+     */
+    @GetMapping("/pay/{token}/periods")
+    public RentDtos.PayablePeriodsResponse listPayablePeriods(
+            @PathVariable String token,
+            @RequestParam(required = false) String unitId) {
+        return rentPaymentService.listPayablePeriods(token, unitId);
+    }
+
+    /**
      * Initiates a MoMo push payment for a rent charge.
      *
      * @param token    pay-page token (any of the three types)
@@ -253,6 +264,7 @@ public class PublicRentController {
      */
     @GetMapping("/payments/{ref}")
     public RentDtos.PaymentStatusResponse getPaymentStatus(@PathVariable String ref) {
+        rentPaymentService.refreshPendingGatewayStatus(ref);
         return rentPaymentRepository.findByTransactionRef(ref)
                 .map(RentDtos.PaymentStatusResponse::from)
                 .orElseThrow(() -> new ApiException(404, "Payment not found"));
@@ -280,13 +292,22 @@ public class PublicRentController {
         return broadcastService.listTenantBroadcasts(requireTenantId(token), true);
     }
 
-    /** Mark a broadcast receipt as read — it disappears from the unread inbox. */
+    /** Mark a broadcast receipt as seen — the message stays in the inbox until dismissed. */
     @PostMapping("/pay/{token}/broadcasts/{receiptId}/read")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void markMyBroadcastRead(
             @PathVariable String token,
             @PathVariable String receiptId) {
         broadcastService.markBroadcastRead(receiptId, requireTenantId(token));
+    }
+
+    /** Dismiss a broadcast — it disappears from the inbox (also counts as seen). */
+    @PostMapping("/pay/{token}/broadcasts/{receiptId}/dismiss")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void dismissMyBroadcast(
+            @PathVariable String token,
+            @PathVariable String receiptId) {
+        broadcastService.dismissBroadcast(receiptId, requireTenantId(token));
     }
 
     /**

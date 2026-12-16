@@ -77,6 +77,14 @@ public class RentPayment {
     @Column(name = "recorded_by", length = 64)
     private String recordedBy;
 
+    /**
+     * Shared reference when one mobile-money prompt pays several months at once
+     * (one RentPayment row per charge). Equals the primary row's transactionRef;
+     * null for ordinary single-charge payments.
+     */
+    @Column(name = "payment_group_ref", length = 128)
+    private String paymentGroupRef;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 
@@ -93,6 +101,9 @@ public class RentPayment {
 
     public RentCharge getCharge()                    { return charge; }
     public void setCharge(RentCharge c)              { this.charge = c; }
+
+    public String getPaymentGroupRef()               { return paymentGroupRef; }
+    public void setPaymentGroupRef(String r)         { this.paymentGroupRef = r; }
 
     public String getTransactionRef()                { return transactionRef; }
     public void setTransactionRef(String r)          { this.transactionRef = r; }

@@ -147,18 +147,15 @@ public class LeaseService {
         lease.setCreatedAt(Instant.now());
         lease.setCreatedBy(createdBy);
 
+        // Assigning a tenant makes the lease ACTIVE straight away — there is no waiting state.
         LocalDate today = LocalDate.now(KAMPALA);
-        if (!today.isBefore(activationDate)) {
-            lease.setStatus(RentLeaseStatus.ACTIVE);
-        } else {
-            lease.setStatus(RentLeaseStatus.PENDING);
-        }
+        lease.setStatus(RentLeaseStatus.ACTIVE);
 
         lease = leaseRepository.save(lease);
 
         // Always create prepaid cycles (even if lease is still PENDING / future).
         // Also create any started cycles up to today when ACTIVE.
-        LocalDate generateThrough = lease.getStatus() == RentLeaseStatus.ACTIVE ? today : activationDate;
+        LocalDate generateThrough = today.isBefore(activationDate) ? activationDate : today;
         List<RentCharge> created = generateLeaseCharges(lease, generateThrough, prepaidMonths, createdBy);
         if (prepaidMonths > 0) {
             markPrepaidPaid(lease, created, prepaidMonths, createdBy);
@@ -185,7 +182,7 @@ public class LeaseService {
         entry.setTenantId(lease.getTenant().getId());
         entry.setEntryType("RECEIVED");
         entry.setAmount(amount);
-        entry.setNote("Security deposit recorded at assignment");
+        entry.setNote("1 month of rent held as security deposit at assignment");
         entry.setCreatedAt(Instant.now());
         entry.setCreatedBy(createdBy != null ? createdBy : "system");
         depositLedgerRepository.save(entry);
@@ -433,13 +430,105 @@ public class LeaseService {
         return toResponse(next);
     }
 
+    /** How many unpaid months past the lease end still count as a holdover that paying can renew. */
+    public static final int MAX_HOLDOVER_MONTHS = 3;
+
+    /**
+     * The lease that rent payments attach to: the tenant's ACTIVE lease, or — when it has
+     * run out but the tenant is still in the unit — the most recently expired one.
+     */
+    @Transactional(readOnly = true)
+    public Optional<RentLease> findRenewableLeaseForTenant(String tenantId) {
+        List<RentLease> leases = leaseRepository.findByTenant_IdOrderByActivationDateDesc(tenantId);
+        return leases.stream().filter(l -> l.getStatus() == RentLeaseStatus.ACTIVE).findFirst()
+                .or(() -> leases.stream().filter(l -> l.getStatus() == RentLeaseStatus.EXPIRED).findFirst());
+    }
+
+    /**
+     * 1-based number of the lease cycle containing {@code today}, <em>not</em> capped at the
+     * term — a lease that has run out keeps counting so holdover months can be billed.
+     */
+    public static int cycleNumberOn(RentLease lease, LocalDate today) {
+        if (today.isBefore(lease.getActivationDate())) return 1;
+        int n = RentLease.monthsBetween(lease.getActivationDate(), today) + 1;
+        while (lease.cycleStart(n + 1).compareTo(today) <= 0) n++;
+        while (n > 1 && lease.cycleStart(n).isAfter(today)) n--;
+        return n;
+    }
+
+    /**
+     * Automatic renewal: once the tenant has paid, in full, the months that follow the lease
+     * end, the lease is extended to cover them — no manager action needed. The renewal is as
+     * long as the run of fully-paid months (pay one month, renew one month). An expired lease
+     * is reactivated. Skipped when a notice to vacate is on file: the manager decides then.
+     *
+     * @return true if the lease was extended
+     */
+    @Transactional
+    public boolean autoRenewForPaidCycles(String leaseId) {
+        RentLease lease = leaseRepository.findByIdWithDetails(leaseId).orElse(null);
+        if (lease == null) return false;
+        if (lease.getStatus() != RentLeaseStatus.ACTIVE && lease.getStatus() != RentLeaseStatus.EXPIRED) {
+            return false;
+        }
+        RentTenant tenant = lease.getTenant();
+        int term = lease.getTermMonths();
+        int paidThrough = term;
+        for (int n = term + 1; n <= term + 36; n++) {
+            RentCharge c = chargeRepository
+                    .findByTenant_IdAndPeriodLabel(tenant.getId(), toPeriodLabel(lease.cycleStart(n)))
+                    .orElse(null);
+            if (c == null || c.getStatus() != RentChargeStatus.PAID) break;
+            paidThrough = n;
+        }
+        if (paidThrough == term) return false;
+
+        if (lease.getNoticeEffectiveDate() != null) {
+            log.warn("[Lease] Lease {} has a notice to vacate — not auto-renewing despite paid months", leaseId);
+            return false;
+        }
+        if (!tenant.isActive()) return false;
+        if (lease.getStatus() == RentLeaseStatus.EXPIRED) {
+            boolean otherActive = leaseRepository.findByUnit_IdAndStatus(
+                    lease.getUnit().getId(), RentLeaseStatus.ACTIVE)
+                    .filter(l -> !l.getId().equals(lease.getId())).isPresent();
+            if (otherActive) return false;
+            lease.setStatus(RentLeaseStatus.ACTIVE);
+        }
+
+        LocalDate oldEnd = lease.getLeaseEnd();
+        RentUnit unit = lease.getUnit();
+        if (unit.getMonthlyAmount() > 0) lease.setMonthlyAmountSnapshot(unit.getMonthlyAmount());
+        lease.setTermMonths(paidThrough);
+        lease.setLeaseEnd(RentLease.clampedDatePlusMonths(lease.getActivationDate(), paidThrough));
+        lease.setUpdatedAt(Instant.now());
+        leaseRepository.save(lease);
+
+        tenant.setLeaseEnd(lease.getLeaseEnd());
+        tenantRepository.save(tenant);
+
+        int added = paidThrough - term;
+        log.info("[Lease] Auto-renewed lease {} by {} month(s): {} → {}",
+                leaseId, added, oldEnd, lease.getLeaseEnd());
+        auditService.success("RENT_LEASE_AUTO_RENEWED", "rent_lease", leaseId,
+                Map.of("propertyId", unit.getProperty().getId(),
+                       "monthsAdded", added,
+                       "previousEnd", String.valueOf(oldEnd),
+                       "newEnd", String.valueOf(lease.getLeaseEnd()),
+                       "by", "tenant-payment"));
+        leaseReminderService.queueAutoRenewed(lease, added);
+        return true;
+    }
+
     /** Records that notice to vacate was given; the lease stays ACTIVE until terminated. */
     @Transactional
     public RentDtos.LeaseResponse giveNotice(
             String propertyId, String leaseId, String effectiveDate, String reason, String actor) {
         RentLease lease = requireLeaseForProperty(propertyId, leaseId);
-        if (lease.getStatus() != RentLeaseStatus.ACTIVE) {
-            throw new ApiException(409, "Notice can only be given on an ACTIVE lease (status is "
+        // An EXPIRED lease whose tenant is still in the unit renews itself when they pay, so
+        // the manager must be able to stop that by giving notice here as well.
+        if (lease.getStatus() != RentLeaseStatus.ACTIVE && lease.getStatus() != RentLeaseStatus.EXPIRED) {
+            throw new ApiException(409, "Notice can only be given on an ACTIVE or EXPIRED lease (status is "
                     + lease.getStatus() + ")");
         }
         LocalDate effective;
@@ -511,6 +600,7 @@ public class LeaseService {
         auditService.success("RENT_LEASE_TERMINATED", "rent_lease", leaseId,
                 Map.of("propertyId", propertyId, "tenantId", tenant.getId(),
                        "reason", reason != null ? reason.trim() : "", "by", actor));
+        leaseReminderService.queueTerminated(lease);
         return toResponse(lease);
     }
 

@@ -83,3 +83,19 @@ tr.vacant-unit-pulse {
   color: #fff;
   animation: scanny-live-blink 1.2s ease-in-out infinite;
 }
+
+/* LIVE badge reflects real backend reachability */
+.scanny-live-badge--up {
+  background: oklch(0.55 0.16 150);
+}
+
+.scanny-live-badge--down {
+  background: oklch(0.55 0.22 27);
+  animation: none;
+}
+
+.scanny-live-badge--checking {
+  background: var(--muted-foreground, #6b7280);
+  animation: none;
+  opacity: 0.7;
+}

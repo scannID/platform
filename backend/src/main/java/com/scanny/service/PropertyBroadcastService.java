@@ -59,6 +59,24 @@ public class PropertyBroadcastService {
 
     @Transactional
     public BroadcastResponse createBroadcast(String propertyId, CreateBroadcastRequest request, String createdBy) {
+        return createBroadcastInternal(propertyId, request, createdBy, null);
+    }
+
+    /**
+     * Automatic overdue reminder for one rent charge. Idempotent: returns {@code null}
+     * when a reminder for this charge already exists.
+     */
+    @Transactional
+    public BroadcastResponse createAutomatedBroadcast(
+            String propertyId, CreateBroadcastRequest request, Long sourceChargeId) {
+        if (sourceChargeId != null && broadcastRepository.existsBySourceChargeId(sourceChargeId)) {
+            return null;
+        }
+        return createBroadcastInternal(propertyId, request, "system:auto-overdue", sourceChargeId);
+    }
+
+    private BroadcastResponse createBroadcastInternal(
+            String propertyId, CreateBroadcastRequest request, String createdBy, Long sourceChargeId) {
         RentProperty property = propertyRepository.findById(propertyId)
                 .orElseThrow(() -> new ApiException(404, "Property not found"));
 
@@ -91,6 +109,7 @@ public class PropertyBroadcastService {
         broadcast.setScheduledFor(request.scheduledFor());
         broadcast.setTargetAudience(targetAudience);
         broadcast.setCreatedBy(createdBy);
+        broadcast.setSourceChargeId(sourceChargeId);
 
         if ("UNIT_IDS".equals(targetAudience)) {
             broadcast.setTargetUnits(String.join(",", request.targetUnitIds()));
@@ -104,6 +123,57 @@ public class PropertyBroadcastService {
         }
 
         return BroadcastResponse.from(broadcast);
+    }
+
+    // ── Manager: automatic reminder delivery status ───────────────────────────
+
+    /**
+     * Delivery state of the automatic overdue reminders for a property
+     * (Notified → Delivered → Seen, or Failed). Newest reminder per charge.
+     */
+    @Transactional(readOnly = true)
+    public List<DispatchStatusItem> listDispatchStatus(String propertyId) {
+        Instant since = Instant.now().minus(java.time.Duration.ofDays(120));
+        List<PropertyBroadcast> autos = broadcastRepository
+                .findByProperty_IdAndSourceChargeIdIsNotNullAndCreatedAtAfterOrderByCreatedAtDesc(propertyId, since);
+
+        java.util.Map<Long, DispatchStatusItem> byCharge = new java.util.LinkedHashMap<>();
+        for (PropertyBroadcast b : autos) {
+            if (byCharge.containsKey(b.getSourceChargeId())) continue; // newest first
+            String unitId = b.getTargetUnits();
+            List<PropertyBroadcastReceipt> receipts = receiptRepository.findByBroadcast_IdOrderBySentAtDesc(b.getId());
+            String status;
+            List<String> channels = new java.util.ArrayList<>();
+            if (!receipts.isEmpty()) {
+                PropertyBroadcastReceipt latest = receipts.get(0);
+                // Only count WhatsApp when Meta actually accepted the message (it has a
+                // message id or a delivery/read confirmation); dry-run sends don't count.
+                String waStatus = latest.getWhatsappStatus();
+                if (latest.getWhatsappMessageId() != null
+                        || "DELIVERED".equals(waStatus) || "READ".equals(waStatus)) {
+                    channels.add("WHATSAPP");
+                }
+                channels.add("IN_APP"); // the in-app copy is always created
+            }
+            if (receipts.isEmpty()) {
+                status = b.getSentAt() == null ? "NOTIFIED" : "FAILED";
+            } else {
+                PropertyBroadcastReceipt r = receipts.get(0);
+                String wa = r.getWhatsappStatus();
+                if (r.getReadAt() != null || "READ".equals(wa)) {
+                    status = "SEEN";
+                } else if ("FAILED".equals(wa) || (r.getDeliveryError() != null && !r.getDeliveryError().isBlank())) {
+                    status = "FAILED";
+                } else if ("DELIVERED".equals(wa) || wa == null) {
+                    status = "DELIVERED"; // in-app copy is in the tenant inbox right away
+                } else {
+                    status = "NOTIFIED"; // WhatsApp accepted it, not on the phone yet
+                }
+            }
+            byCharge.put(b.getSourceChargeId(),
+                    new DispatchStatusItem(unitId, b.getSourceChargeId(), b.getId(), status, channels, b.getSentAt()));
+        }
+        return List.copyOf(byCharge.values());
     }
 
     // ── Manager: List Broadcasts ──────────────────────────────────────────────
@@ -264,18 +334,40 @@ public class PropertyBroadcastService {
      */
     @Transactional
     public void markBroadcastRead(String receiptId, String tenantId) {
+        PropertyBroadcastReceipt receipt = loadOwnedReceipt(receiptId, tenantId);
+        markSeen(receipt);
+    }
+
+    /**
+     * Tenant dismissed the message: hides it from the inbox. Also counts as seen,
+     * in case it was dismissed without the seen call having gone through.
+     */
+    @Transactional
+    public void dismissBroadcast(String receiptId, String tenantId) {
+        PropertyBroadcastReceipt receipt = loadOwnedReceipt(receiptId, tenantId);
+        markSeen(receipt);
+        if (receipt.getDismissedAt() == null) {
+            receipt.setDismissedAt(Instant.now());
+            receiptRepository.save(receipt);
+        }
+    }
+
+    private PropertyBroadcastReceipt loadOwnedReceipt(String receiptId, String tenantId) {
         PropertyBroadcastReceipt receipt = receiptRepository.findById(receiptId)
                 .orElseThrow(() -> new ApiException(404, "Broadcast not found"));
 
         if (tenantId != null && !tenantId.equals(receipt.getTenant().getId())) {
             throw new ApiException(403, "Broadcast does not belong to this tenant");
         }
+        return receipt;
+    }
 
+    /** Stamp the receipt as seen (idempotent) and bump the broadcast's read count. */
+    private void markSeen(PropertyBroadcastReceipt receipt) {
         if (receipt.getReadAt() == null) {
             receipt.setReadAt(Instant.now());
             receiptRepository.save(receipt);
 
-            // Update broadcast read count
             PropertyBroadcast broadcast = receipt.getBroadcast();
             broadcast.setReadCount(broadcast.getReadCount() + 1);
             broadcastRepository.save(broadcast);
@@ -338,12 +430,19 @@ public class PropertyBroadcastService {
         if (broadcast.isSendWhatsApp() && tenant.getPhone() != null && !tenant.getPhone().isBlank()) {
             try {
                 String wamid = sendWhatsAppBroadcast(broadcast, tenant);
-                if (wamid != null && !wamid.isBlank() && !"ok".equals(wamid)) {
-                    receipt.setWhatsappMessageId(wamid);
+                if (wamid == null || wamid.isBlank()) {
+                    // WhatsApp is not wired/enabled (dry-run): nothing was sent, so do
+                    // not record WhatsApp as a delivery channel — in-app only.
+                    log.info("WhatsApp not live; broadcast {} delivered in-app only for tenant {}",
+                            broadcast.getId(), tenant.getId());
+                } else {
+                    if (!"ok".equals(wamid)) {
+                        receipt.setWhatsappMessageId(wamid);
+                    }
+                    receipt.setWhatsappStatus("SENT");
+                    receipt.setDeliveryChannel("WHATSAPP");
+                    receiptRepository.save(receipt);
                 }
-                receipt.setWhatsappStatus("SENT");
-                receipt.setDeliveryChannel("WHATSAPP");
-                receiptRepository.save(receipt);
             } catch (Exception e) {
                 log.warn("Failed to send WhatsApp broadcast to {}: {}", tenant.getPhone(), e.getMessage());
                 receipt.setWhatsappStatus("FAILED");

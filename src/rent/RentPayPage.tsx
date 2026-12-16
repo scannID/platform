@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import {
   Home,
   CreditCard,
@@ -9,6 +9,7 @@ import {
   ArrowLeft,
   Building2,
   Phone,
+  Smartphone,
   UserRound,
   Megaphone,
 } from "lucide-react";
@@ -20,7 +21,9 @@ import type {
   PaymentSummary,
   MaintenanceRequest,
   TenantBroadcastMessage,
+  PayablePeriod,
 } from "./types";
+import { MonthsPicker, periodAvailable, monthName, type MonthsLeaseInfo } from "./RentMonthsPicker";
 import TenantHome, { NoticeInbox } from "./TenantHome";
 import VacantUnitsShowcase from "./VacantUnitsShowcase";
 import PropertyViewPayment from "./PropertyViewPayment";
@@ -77,6 +80,23 @@ function statusText(s: string | null) {
   }
 }
 
+/** Leading run of months that can be paid now (a month in progress blocks later ones). */
+function payablePrefix(periods: PayablePeriod[]): PayablePeriod[] {
+  const out: PayablePeriod[] = [];
+  for (const p of periods) {
+    if (!p.payable) break;
+    out.push(p);
+  }
+  return out;
+}
+
+/** Everything due now — arrears and the current month; advance months are opt-in. */
+function defaultSelection(periods: PayablePeriod[]): string[] {
+  return payablePrefix(periods)
+    .filter((p) => p.kind !== "ADVANCE")
+    .map((p) => p.periodLabel);
+}
+
 // ── Tab type ──────────────────────────────────────────────────────────────
 
 type Tab = "home" | "pay" | "receipts" | "maintenance" | "inbox";
@@ -127,6 +147,13 @@ export default function RentPayPage({ token }: { token: string }) {
   const [payPhase, setPayPhase] = useState<PayPhase>("form");
   const [payMode, setPayMode] = useState<PayMode>("current");
   const [amountMode, setAmountMode] = useState<AmountMode>("full");
+  /** Months the tenant can pay now (arrears, current, up to two ahead) and which are ticked. */
+  const [periods, setPeriods] = useState<PayablePeriod[]>([]);
+  const [leaseInfo, setLeaseInfo] = useState<MonthsLeaseInfo | null>(null);
+  const [selectedLabels, setSelectedLabels] = useState<string[]>([]);
+  /** True = pay by choosing months; false = legacy single-month / partial-amount form. */
+  const [useMonths, setUseMonths] = useState(true);
+  const selectionTouchedRef = useRef(false);
   const [phone, setPhone] = useState("");
   const [payAmount, setPayAmount] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -232,6 +259,94 @@ export default function RentPayPage({ token }: { token: string }) {
     };
   }, [token, tab, ctx?.tenantId]);
 
+  // Opening the inbox counts as seeing every announcement in it, even if the
+  // tenant never dismisses them. Tracked in a ref so each one is reported once.
+  const reportedSeenRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (tab !== "inbox") return;
+    const unseen = inboxBroadcasts.filter(
+      (b) => !b.readAt && !reportedSeenRef.current.has(b.id),
+    );
+    if (unseen.length === 0) return;
+    const seenAt = new Date().toISOString();
+    for (const b of unseen) {
+      reportedSeenRef.current.add(b.id);
+      rentPublicApi.markBroadcastRead(token, b.id).catch(() => {
+        reportedSeenRef.current.delete(b.id); // retry on the next poll
+      });
+    }
+    setInboxBroadcasts((prev) =>
+      prev.map((b) =>
+        !b.readAt && unseen.some((u) => u.id === b.id) ? { ...b, readAt: seenAt } : b,
+      ),
+    );
+  }, [tab, inboxBroadcasts, token]);
+
+  // Keep balances, statuses and the payable months live: a payment recorded by the
+  // manager, a status flipping to overdue, or a stub/MoMo payment completing all show
+  // up here without the tenant refreshing the page.
+  useEffect(() => {
+    if (!ctx?.tenantId) {
+      setPeriods([]);
+      return;
+    }
+    let cancelled = false;
+    const load = () => {
+      if (cancelled || document.hidden) return;
+      rentPublicApi
+        .listPayablePeriods(token, null)
+        .then((r) => {
+          if (cancelled) return;
+          setPeriods(r.periods ?? []);
+          setLeaseInfo({
+            leaseEnd: r.leaseEnd ?? null,
+            leaseStatus: r.leaseStatus ?? null,
+            renewalBlocked: r.renewalBlocked ?? null,
+            noticeEffectiveDate: r.noticeEffectiveDate ?? null,
+          });
+        })
+        .catch(() => {});
+      rentPublicApi
+        .resolvePayContext(token)
+        .then((data) => {
+          if (!cancelled) setCtx(data);
+        })
+        .catch(() => {});
+    };
+    load();
+    const id = window.setInterval(load, 8000);
+    const onVisible = () => {
+      if (!document.hidden) load();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [token, ctx?.tenantId]);
+
+  // Keep the ticked months valid as the list changes. Until the tenant chooses, default
+  // to everything due now (arrears + current month); advance months are opt-in.
+  const periodsRef = useRef<PayablePeriod[]>([]);
+  periodsRef.current = periods;
+  useEffect(() => {
+    setSelectedLabels((prev) => {
+      const prefix = payablePrefix(periods);
+      if (!selectionTouchedRef.current) return defaultSelection(periods);
+      const count = prefix.filter((p) => prev.includes(p.periodLabel)).length;
+      return prefix.slice(0, count).map((p) => p.periodLabel);
+    });
+  }, [periods]);
+
+  // After a payment finishes, go back to the default selection for the next one.
+  useEffect(() => {
+    if (payPhase !== "form") return;
+    selectionTouchedRef.current = false;
+    setUseMonths(true);
+    setSelectedLabels(defaultSelection(periodsRef.current));
+  }, [payPhase]);
+
   // ── Poll payment ─────────────────────────────────────────────────────────
   useEffect(() => {
     if (payPhase !== "pending" || !payResult?.transactionRef) return;
@@ -274,6 +389,36 @@ export default function RentPayPage({ token }: { token: string }) {
     if (!ctx) return;
     setFormError(null);
     setSubmitting(true);
+
+    // Month-picker flow: pay the ticked months in full with one prompt.
+    if (useMonths && periods.length > 0) {
+      if (selectedLabels.length === 0) {
+        setFormError("Select at least one month to pay");
+        setSubmitting(false);
+        return;
+      }
+      try {
+        const res = await rentPublicApi.initiatePayment(
+          token,
+          { customerPhone: phone.trim(), periodLabels: selectedLabels },
+          selectedUnit?.unitId ?? ctx.unitId ?? undefined,
+          null,
+        );
+        if (!res.success) {
+          setFormError(res.message);
+          return;
+        }
+        setPayResult(res);
+        setPollStatus("Pending");
+        setPayPhase("pending");
+      } catch (err) {
+        setFormError(err instanceof Error ? err.message : "Could not start payment");
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
+
     const owed = ctx.balance ?? 0;
     const pending = ctx.pendingAmount ?? 0;
     const available = Math.max(0, owed - pending);
@@ -465,6 +610,11 @@ export default function RentPayPage({ token }: { token: string }) {
   const availableToPay = Math.max(0, balance - pendingAmount);
   const paidAmount = ctx.paidAmount ?? 0;
   const totalRent = ctx.totalRent ?? 0;
+  /** Paying by ticking months (default) rather than the legacy single-month form. */
+  const monthsMode = useMonths && periods.length > 0;
+  const selectedTotal = periods
+    .filter((p) => selectedLabels.includes(p.periodLabel))
+    .reduce((sum, p) => sum + periodAvailable(p), 0);
   const sc = ctx.chargeStatus;
   const isPaid = sc === "PAID" || sc === "WAIVED";
   const isOverdue = sc === "OVERDUE";
@@ -510,7 +660,7 @@ export default function RentPayPage({ token }: { token: string }) {
   async function dismissBroadcast(receiptId: string) {
     setInboxBroadcasts((prev) => prev.filter((b) => b.id !== receiptId))
     try {
-      await rentPublicApi.markBroadcastRead(token, receiptId)
+      await rentPublicApi.dismissBroadcast(token, receiptId)
     } catch {
       rentPublicApi
         .listMyBroadcasts(token)
@@ -520,7 +670,7 @@ export default function RentPayPage({ token }: { token: string }) {
   }
 
   const inboxBadgeCount =
-    inboxBroadcasts.length +
+    inboxBroadcasts.filter((b) => !b.readAt).length +
     (ctx?.noticeEffectiveDate && !noticeSeen ? 1 : 0)
   const showInbox =
     Boolean(ctx?.noticeEffectiveDate) || inboxBroadcasts.length > 0 || noticeSeen
@@ -925,7 +1075,8 @@ export default function RentPayPage({ token }: { token: string }) {
               )}
 
               {/* ── Pay-ahead toggle (only when current is paid or no balance) ── */}
-              {(isPaid || balance <= 0) &&
+              {!monthsMode &&
+                (isPaid || balance <= 0) &&
                 ctx.totalRent != null &&
                 ctx.totalRent > 0 && (
                   <div style={{ display: "flex", gap: 8, marginBottom: 14 }}>
@@ -976,7 +1127,7 @@ export default function RentPayPage({ token }: { token: string }) {
                 )}
 
               {/* ── Already paid + no pay-ahead selected → show a confirmation ── */}
-              {!isPaid && payMode === "current" && availableToPay <= 0 && pendingAmount > 0 ? (
+              {!monthsMode && !isPaid && payMode === "current" && availableToPay <= 0 && pendingAmount > 0 ? (
                 <div
                   className="rp-card"
                   style={{ textAlign: "center", padding: "28px 20px" }}
@@ -1025,7 +1176,7 @@ export default function RentPayPage({ token }: { token: string }) {
                     Refresh status
                   </button>
                 </div>
-              ) : isPaid && payMode === "current" ? (
+              ) : !monthsMode && isPaid && payMode === "current" ? (
                 <div
                   className="rp-card"
                   style={{ textAlign: "center", padding: "28px 20px" }}
@@ -1085,8 +1236,23 @@ export default function RentPayPage({ token }: { token: string }) {
                 </div>
               ) : (
                 /* ── Payment form ── */
+                <>
+                {monthsMode && (
+                  <MonthsPicker
+                    periods={periods}
+                    lease={leaseInfo}
+                    selected={selectedLabels}
+                    currency={ctx.currency}
+                    disabled={submitting}
+                    onChange={(labels) => {
+                      selectionTouchedRef.current = true;
+                      setSelectedLabels(labels);
+                      setFormError(null);
+                    }}
+                  />
+                )}
                 <div className="rp-card">
-                  {payMode === "ahead" && (
+                  {!monthsMode && payMode === "ahead" && (
                     <div
                       style={{
                         padding: "10px 12px",
@@ -1142,7 +1308,8 @@ export default function RentPayPage({ token }: { token: string }) {
                       </span>
                     </div>
 
-                    {ctx.partialPaymentAllowed &&
+                    {!monthsMode &&
+                      ctx.partialPaymentAllowed &&
                       availableToPay > 0 &&
                       payMode === "current" && (
                         <>
@@ -1289,7 +1456,14 @@ export default function RentPayPage({ token }: { token: string }) {
                       <strong style={{ color: "var(--rp-text)" }}>
                         {ctx.ownerName}
                       </strong>
-                      {amountMode === "full" &&
+                      {monthsMode && selectedLabels.length > 0 && (
+                        <>
+                          {" "}
+                          · {selectedLabels.map((l) => monthName(l)).join(", ")}
+                        </>
+                      )}
+                      {!monthsMode &&
+                        amountMode === "full" &&
                         payMode === "current" &&
                         availableToPay > 0 && (
                           <>
@@ -1307,12 +1481,14 @@ export default function RentPayPage({ token }: { token: string }) {
                     <button
                       type="submit"
                       disabled={
-                        submitting ||
-                        !phone.trim() ||
-                        (payMode === "current" && availableToPay <= 0) ||
-                        (amountMode === "partial" &&
-                          payMode === "current" &&
-                          !payAmount.trim())
+                        monthsMode
+                          ? submitting || !phone.trim() || selectedLabels.length === 0
+                          : submitting ||
+                            !phone.trim() ||
+                            (payMode === "current" && availableToPay <= 0) ||
+                            (amountMode === "partial" &&
+                              payMode === "current" &&
+                              !payAmount.trim())
                       }
                       className={`rp-pay-btn${isOverdue ? " danger" : ""}`}
                       style={{ marginTop: 0 }}
@@ -1320,6 +1496,8 @@ export default function RentPayPage({ token }: { token: string }) {
                       <CreditCard size={17} />
                       {submitting
                         ? "Starting…"
+                        : monthsMode
+                          ? `Pay ${money(selectedTotal, ctx.currency)}`
                         : payMode === "ahead"
                           ? `Pay ahead ${money(ctx.totalRent ?? 0, ctx.currency)}`
                           : `Pay ${
@@ -1337,7 +1515,36 @@ export default function RentPayPage({ token }: { token: string }) {
                             }`}
                     </button>
                   </form>
+                  {periods.length > 0 && (!monthsMode || ctx.partialPaymentAllowed) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFormError(null);
+                        setPayMode("current");
+                        setAmountMode(monthsMode ? "partial" : "full");
+                        setUseMonths(!monthsMode);
+                      }}
+                      disabled={submitting}
+                      style={{
+                        display: "block",
+                        margin: "12px auto 0",
+                        background: "none",
+                        border: "none",
+                        padding: 0,
+                        cursor: "pointer",
+                        fontFamily: "inherit",
+                        fontSize: 12,
+                        fontWeight: 700,
+                        color: "var(--rp-blue)",
+                      }}
+                    >
+                      {monthsMode
+                        ? "Pay a different amount instead"
+                        : "Choose months to pay instead"}
+                    </button>
+                  )}
                 </div>
+                </>
               )}
             </>
           )}
@@ -1347,7 +1554,9 @@ export default function RentPayPage({ token }: { token: string }) {
               className="rp-card"
               style={{ textAlign: "center", padding: "28px 20px" }}
             >
-              <div style={{ fontSize: 38, marginBottom: 14 }}>📱</div>
+              <div style={{ display: "flex", justifyContent: "center", marginBottom: 14, color: "var(--rp-muted)" }}>
+                <Smartphone size={40} strokeWidth={1.75} />
+              </div>
               <h2 style={{ margin: "0 0 6px", fontSize: 20, fontWeight: 800 }}>
                 Check your phone
               </h2>
@@ -1382,6 +1591,20 @@ export default function RentPayPage({ token }: { token: string }) {
                   Waiting for confirmation…
                 </span>
               </div>
+              {payResult.periodLabels && payResult.periodLabels.length > 0 && (
+                <p
+                  style={{
+                    margin: "0 0 14px",
+                    fontSize: 12,
+                    color: "var(--rp-muted)",
+                  }}
+                >
+                  Paying for{" "}
+                  <strong style={{ color: "var(--rp-text)" }}>
+                    {payResult.periodLabels.map(monthName).join(", ")}
+                  </strong>
+                </p>
+              )}
               <p
                 style={{
                   margin: 0,
@@ -1425,10 +1648,16 @@ export default function RentPayPage({ token }: { token: string }) {
                     unitNumber={unitLabel}
                     tenantName={ctx.tenantFirstName}
                     ownerName={ctx.ownerName}
-                    period={payResult.periodLabel || ctx.periodLabel}
-                    totalRent={ctx.totalRent}
-                    paidAmount={ctx.paidAmount}
-                    balance={ctx.balance}
+                    period={
+                      payResult.periodLabels && payResult.periodLabels.length > 1
+                        ? payResult.periodLabels.map(monthName).join(", ")
+                        : payResult.periodLabel || ctx.periodLabel
+                    }
+                    // Multi-month payments span several charges, so the single-period
+                    // totals would be misleading on the receipt.
+                    totalRent={payResult.periodLabels && payResult.periodLabels.length > 1 ? null : ctx.totalRent}
+                    paidAmount={payResult.periodLabels && payResult.periodLabels.length > 1 ? null : ctx.paidAmount}
+                    balance={payResult.periodLabels && payResult.periodLabels.length > 1 ? null : ctx.balance}
                   />
                   <p
                     style={{
@@ -1534,7 +1763,7 @@ export default function RentPayPage({ token }: { token: string }) {
             <div className="rp-card" style={{ marginBottom: 14 }}>
               <p className="rp-section-heading">Announcements</p>
               <p style={{ margin: "0 0 12px", fontSize: 12, color: "var(--rp-muted)" }}>
-                Tap a message to dismiss it — it disappears once read.
+                Messages are marked seen when you open the inbox. Tap one to dismiss it.
               </p>
               <div style={{ display: "grid", gap: 10 }}>
                 {inboxBroadcasts.map((b) => (
@@ -1579,7 +1808,7 @@ export default function RentPayPage({ token }: { token: string }) {
               <Inbox size={32} style={{ opacity: 0.25, marginBottom: 10 }} />
               <p style={{ margin: 0, fontSize: 14, fontWeight: 600 }}>All caught up</p>
               <p style={{ margin: "4px 0 0", fontSize: 12, color: "var(--rp-muted)" }}>
-                Read announcements vanish from your inbox
+                Dismissed announcements vanish from your inbox
               </p>
             </div>
           ) : null}
@@ -1898,7 +2127,9 @@ function RentReceiptPaper({
 }) {
   const stamp = receiptStamp(p, totalRent, balance);
   const date = p.paidAt ?? p.createdAt;
-  const periodText = periodLabel(period ?? null) || period || "—";
+  // A single "YYYY-MM" label is formatted; multi-month text arrives pre-formatted.
+  const periodText =
+    period && /^\d{4}-\d{2}$/.test(period) ? periodLabel(period) : period || "—";
   return (
     <div className="rp-receipt-paper">
       <div className={`rp-receipt-stamp ${stamp.cls}`} aria-hidden="true">

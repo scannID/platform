@@ -107,6 +107,10 @@ public class PropertyBroadcast {
     @Column(nullable = false)
     private boolean cancelled = false;
 
+    /** Rent charge that triggered this automatic reminder (null for manager-written broadcasts). */
+    @Column(name = "source_charge_id")
+    private Long sourceChargeId;
+
     /** Manager who created this broadcast. */
     @Column(name = "created_by", nullable = false, length = 255)
     private String createdBy;
@@ -160,6 +164,9 @@ public class PropertyBroadcast {
 
     public boolean isCancelled() { return cancelled; }
     public void setCancelled(boolean cancelled) { this.cancelled = cancelled; }
+
+    public Long getSourceChargeId() { return sourceChargeId; }
+    public void setSourceChargeId(Long sourceChargeId) { this.sourceChargeId = sourceChargeId; }
 
     public String getCreatedBy() { return createdBy; }
     public void setCreatedBy(String createdBy) { this.createdBy = createdBy; }

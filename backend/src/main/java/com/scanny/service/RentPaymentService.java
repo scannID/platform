@@ -102,6 +102,34 @@ public class RentPaymentService {
         this.accountingEventPublisher  = accountingEventPublisher;
     }
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.scanny.repository.PaymentIntentRepository paymentIntentRepository;
+
+    /**
+     * Asks the gateway provider for the latest state of a still-pending rent payment.
+     * Live providers confirm through webhooks; the stub provider has no webhook, so it
+     * "approves" the prompt after its auto-complete delay when polled — which mimics the
+     * tenant approving the MoMo prompt in prod. Once the intent is Paid the normal outbox
+     * path calls {@link #completePayment}. Never throws: polling must stay cheap and safe.
+     */
+    public void refreshPendingGatewayStatus(String transactionRef) {
+        try {
+            boolean pending = paymentRepository.findByTransactionRef(transactionRef)
+                    .map(p -> p.getStatus() == RentPaymentStatus.Pending)
+                    .orElse(false);
+            if (!pending) return;
+            paymentIntentRepository
+                    .findTopByContextAndReferenceIdAndStatusInOrderByCreatedAtDesc(
+                            PaymentContext.RENT,
+                            transactionRef,
+                            List.of(com.scanny.payment.PaymentIntentStatus.Pending,
+                                    com.scanny.payment.PaymentIntentStatus.Processing))
+                    .ifPresent(intent -> paymentGatewayService.refreshStatus(intent.getId()));
+        } catch (Exception e) {
+            log.warn("[Rent] Gateway status refresh failed for {}: {}", transactionRef, e.getMessage());
+        }
+    }
+
     // ── Resolve pay context ───────────────────────────────────────────────────
 
     /**
@@ -152,7 +180,8 @@ public class RentPaymentService {
             LocalDate cs = lease.currentCycleStart(today);
             periodStart = cs;
             if (cs != null) {
-                period = LeaseService.toPeriodLabel(lease.currentCycleDueDate(today));
+                // Charges are labelled by cycle START month (see LeaseService.generateLeaseCharges).
+                period = LeaseService.toPeriodLabel(cs);
             } else {
                 period = currentPeriod();
             }
@@ -241,7 +270,7 @@ public class RentPaymentService {
             var lease = leaseOpt.get();
             LocalDate cs = lease.currentCycleStart(today);
             periodStart = cs;
-            period = (cs != null) ? LeaseService.toPeriodLabel(lease.currentCycleDueDate(today)) : currentPeriod();
+            period = (cs != null) ? LeaseService.toPeriodLabel(cs) : currentPeriod();
         } else {
             period = currentPeriod();
         }
@@ -404,6 +433,10 @@ public class RentPaymentService {
         RentUnit unit = resolveUnit(token, unitId);
         RentProperty property = unit.getProperty();
 
+        if (req.periodLabels() != null && !req.periodLabels().isEmpty()) {
+            return initiateMultiPeriodPayment(unit, req);
+        }
+
         // 2. Resolve or auto-create the charge — verify it belongs to this unit.
         //    When payAhead=true the tenant is paying for the NEXT period.
         boolean payAhead = Boolean.TRUE.equals(req.payAhead());
@@ -497,7 +530,278 @@ public class RentPaymentService {
                 property.getOwnerMomo(),
                 requestedAmount,
                 property.getCurrency(),
-                period);
+                period,
+                List.of(period));
+    }
+
+    // ── Multi-period payments (arrears + advance months) ──────────────────────
+
+    /** How many future months a tenant may pay ahead of the current cycle. */
+    static final int MAX_ADVANCE_MONTHS = 2;
+
+    /** One payable rent period; {@code charge} is null until the first payment creates it. */
+    private record PeriodPlan(
+            String label,
+            LocalDate start,
+            LocalDate due,
+            long amount,
+            RentCharge charge,
+            String kind,
+            /** Month falls after the lease end — paying it renews the lease. */
+            boolean renewsLease) {
+
+        long outstanding() { return charge != null ? charge.getOutstandingAmount() : amount; }
+        long pending()     { return charge != null ? charge.getPendingAmount() : 0L; }
+        long available()   { return Math.max(0L, outstanding() - pending()); }
+        LocalDate sortKey() { return start != null ? start : due; }
+    }
+
+    /**
+     * Every period the tenant can still pay, oldest first: unpaid past months
+     * (ARREARS), the running cycle (CURRENT), and up to {@link #MAX_ADVANCE_MONTHS}
+     * future months (ADVANCE).
+     */
+    private List<PeriodPlan> planPeriods(RentUnit unit) {
+        return planPeriodsFull(unit).periods();
+    }
+
+    /** Payable months plus the lease they attach to and why renewal is blocked, if it is. */
+    private record PlanResult(
+            List<PeriodPlan> periods, com.scanny.entity.RentLease lease, String renewalBlocked) {}
+
+    private PlanResult planPeriodsFull(RentUnit unit) {
+        RentTenant tenant = unit.getActiveTenant();
+        if (tenant == null) {
+            throw new ApiException(400, "No active tenant in unit " + unit.getUnitNumber());
+        }
+        RentProperty prop = unit.getProperty();
+        LocalDate today = LocalDate.now(ZoneId.of(
+                prop.getTimezone() != null ? prop.getTimezone() : "Africa/Kampala"));
+
+        Map<String, RentCharge> byLabel = new java.util.HashMap<>();
+        for (RentCharge c : chargeRepository.findByTenant_IdOrderByDueDateDesc(tenant.getId())) {
+            if ("RENT".equals(c.getChargeType())) byLabel.putIfAbsent(c.getPeriodLabel(), c);
+        }
+
+        Map<String, PeriodPlan> plans = new java.util.LinkedHashMap<>();
+        // The ACTIVE lease, or the latest expired one when the tenant is still in the unit.
+        var leaseOpt = leaseService.findRenewableLeaseForTenant(tenant.getId());
+        com.scanny.entity.RentLease planLease = null;
+        String renewalBlocked = null;
+
+        if (leaseOpt.isPresent()) {
+            var lease = leaseOpt.get();
+            planLease = lease;
+            int term = lease.getTermMonths();
+            int cur = LeaseService.cycleNumberOn(lease, today);
+            LocalDate noticeDate = lease.getNoticeEffectiveDate();
+
+            // Paying past the lease end renews it automatically — unless the manager has
+            // given notice, or the lease lapsed so long ago that a person must step in.
+            boolean lapsed = cur - term > LeaseService.MAX_HOLDOVER_MONTHS;
+            if (noticeDate != null) renewalBlocked = "NOTICE";
+            else if (lapsed) renewalBlocked = "LAPSED";
+
+            int last = cur + MAX_ADVANCE_MONTHS;
+            for (int n = 1; n <= last; n++) {
+                boolean beyond = n > term;
+                // Lapsed leases take no more rent; a noticed tenant may still pay up to the
+                // move-out date, but those months do not renew the lease.
+                if (beyond && lapsed) break;
+                LocalDate start = lease.cycleStart(n);
+                // Nothing can be paid for months at or after the move-out date.
+                if (noticeDate != null && !start.isBefore(noticeDate)) break;
+                String label = LeaseService.toPeriodLabel(start);
+                RentCharge charge = byLabel.get(label);
+                if (isSettled(charge)) continue;
+                // Past in-term cycles with no charge were never billed — don't invent arrears.
+                // Past months after the lease end are holdover rent and are owed.
+                if (charge == null && n < cur && !beyond) continue;
+                long amount = charge != null ? charge.getAmount()
+                        : beyond && unit.getMonthlyAmount() > 0 ? unit.getMonthlyAmount()
+                        : lease.getMonthlyAmountSnapshot();
+                String kind = n < cur ? "ARREARS" : n == cur ? "CURRENT" : "ADVANCE";
+                plans.put(label, new PeriodPlan(
+                        label, start, lease.cycleDueDate(n), amount, charge, kind,
+                        beyond && renewalBlocked == null));
+            }
+        } else {
+            YearMonth now = YearMonth.now();
+            for (int i = 0; i <= MAX_ADVANCE_MONTHS; i++) {
+                String label = now.plusMonths(i).toString();
+                RentCharge charge = byLabel.get(label);
+                if (isSettled(charge)) continue;
+                long amount = charge != null ? charge.getAmount() : unit.getMonthlyAmount();
+                LocalDate due = charge != null ? charge.getDueDate() : unit.dueDateForPeriod(label);
+                plans.put(label, new PeriodPlan(label, null, due, amount, charge, i == 0 ? "CURRENT" : "ADVANCE", false));
+            }
+        }
+
+        // Older unpaid charges that don't map onto a lease cycle (legacy / manual).
+        for (RentCharge c : byLabel.values()) {
+            if (plans.containsKey(c.getPeriodLabel()) || isSettled(c)) continue;
+            if (c.getDueDate() != null && c.getDueDate().isBefore(today)) {
+                plans.put(c.getPeriodLabel(), new PeriodPlan(
+                        c.getPeriodLabel(), c.getPeriodStart(), c.getDueDate(),
+                        c.getAmount(), c, "ARREARS", false));
+            }
+        }
+
+        List<PeriodPlan> sorted = plans.values().stream()
+                .sorted(java.util.Comparator.comparing(
+                        PeriodPlan::sortKey, java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder())))
+                .toList();
+        return new PlanResult(sorted, planLease, renewalBlocked);
+    }
+
+    private static boolean isSettled(RentCharge charge) {
+        return charge != null
+                && (charge.getStatus() == RentChargeStatus.PAID
+                    || charge.getStatus() == RentChargeStatus.WAIVED
+                    || charge.getOutstandingAmount() <= 0);
+    }
+
+    /** What the tenant can pay right now, for the pay page's month picker. */
+    @Transactional(readOnly = true)
+    public RentDtos.PayablePeriodsResponse listPayablePeriods(String token, String unitId) {
+        RentUnit unit = resolveUnit(token, unitId);
+        String currency = unit.getProperty().getCurrency();
+        PlanResult plan = planPeriodsFull(unit);
+        List<RentDtos.PayablePeriod> out = plan.periods().stream()
+                .map(p -> {
+                    boolean paidSome = p.charge() != null && p.charge().getPaidAmount() > 0;
+                    String status = paidSome ? "PARTIAL"
+                            : p.kind().equals("ARREARS") ? "OVERDUE"
+                            : p.kind().equals("ADVANCE") ? "UPCOMING"
+                            : "UNPAID";
+                    return new RentDtos.PayablePeriod(
+                            p.label(), p.start(), p.due(), p.amount(), p.outstanding(), p.pending(),
+                            status, p.kind(), p.available() > 0, p.renewsLease());
+                })
+                .toList();
+        var lease = plan.lease();
+        return new RentDtos.PayablePeriodsResponse(
+                currency, out,
+                lease != null ? lease.getLeaseEnd() : null,
+                lease != null ? lease.getStatus().name() : null,
+                plan.renewalBlocked(),
+                lease != null ? lease.getNoticeEffectiveDate() : null);
+    }
+
+    /**
+     * One mobile-money prompt for several months: the requested periods must be the
+     * oldest payable ones, in order (arrears first), and each is paid in full. One
+     * {@link RentPayment} row is created per charge, tied together by a group ref.
+     */
+    private RentDtos.InitiateRentPaymentResponse initiateMultiPeriodPayment(
+            RentUnit unit, RentDtos.InitiateRentPaymentRequest req) {
+        RentProperty property = unit.getProperty();
+        RentTenant tenant = unit.getActiveTenant();
+        List<String> wanted = req.periodLabels().stream().map(String::trim).toList();
+        if (wanted.stream().distinct().count() != wanted.size()) {
+            throw new ApiException(400, "Each month can only be selected once");
+        }
+
+        List<PeriodPlan> plans = planPeriods(unit);
+        if (wanted.size() > plans.size()) {
+            throw new ApiException(400, "One or more selected months cannot be paid yet");
+        }
+        for (int i = 0; i < wanted.size(); i++) {
+            PeriodPlan plan = plans.get(i);
+            if (!plan.label().equals(wanted.get(i))) {
+                throw new ApiException(400,
+                        "Pay the oldest unpaid month first — " + plan.label() + " must be included");
+            }
+            if (plan.available() <= 0) {
+                throw new ApiException(400,
+                        "A payment for " + plan.label() + " is already in progress. "
+                        + "Wait for it to finish or fail before starting another.");
+            }
+        }
+
+        var leaseOpt = leaseService.findRenewableLeaseForTenant(tenant.getId());
+        String baseRef = generateTransactionRef();
+        List<RentPayment> payments = new java.util.ArrayList<>();
+        long total = 0;
+        for (int i = 0; i < wanted.size(); i++) {
+            PeriodPlan plan = plans.get(i);
+            RentCharge charge = plan.charge() != null
+                    ? chargeRepository.findByIdForUpdate(plan.charge().getId())
+                            .orElseThrow(() -> new ApiException(404, "Charge not found"))
+                    : createPeriodCharge(unit, tenant, plan, leaseOpt.orElse(null));
+            long amount = charge.getAvailableToPay(); // outstanding − pending, re-read under lock
+            if (amount <= 0) {
+                throw new ApiException(400, "A payment for " + plan.label() + " is already in progress.");
+            }
+
+            RentPayment payment = new RentPayment();
+            payment.setCharge(charge);
+            payment.setTransactionRef(i == 0 ? baseRef : baseRef + "-" + (i + 1));
+            payment.setPaymentGroupRef(baseRef);
+            payment.setAmount(amount);
+            payment.setCurrency(property.getCurrency());
+            payment.setPaymentMethod(RentPaymentMethod.MOMO);
+            payment.setStatus(RentPaymentStatus.Pending);
+            payment.setCreatedAt(Instant.now());
+            paymentRepository.save(payment);
+            payments.add(payment);
+            total += amount;
+        }
+
+        String periods = String.join(", ", wanted);
+        PaymentDtos.InitiateResponse gatewayResponse;
+        try {
+            gatewayResponse = paymentGatewayService.initiate(new PaymentDtos.InitiateRequest(
+                    PaymentContext.RENT,
+                    baseRef,
+                    req.paymentMethod(),
+                    Math.toIntExact(total),
+                    property.getCurrency(),
+                    req.customerPhone().trim(),
+                    req.customerName() != null ? req.customerName().trim() : "",
+                    null,
+                    "Rent — " + unit.getUnitNumber() + " · " + periods
+            ));
+        } catch (Exception e) {
+            log.error("[Rent] Gateway error for {}: {}", baseRef, e.getMessage());
+            for (RentPayment p : payments) {
+                p.setStatus(RentPaymentStatus.Failed);
+                p.setFailedAt(Instant.now());
+                p.setFailureReason(e.getMessage());
+                paymentRepository.save(p);
+            }
+            throw new ApiException(502, "Could not start payment: " + e.getMessage());
+        }
+
+        return new RentDtos.InitiateRentPaymentResponse(
+                true,
+                gatewayResponse.message(),
+                baseRef,
+                gatewayResponse.paymentId(),
+                property.getOwnerMomo(),
+                total,
+                property.getCurrency(),
+                periods,
+                wanted);
+    }
+
+    /** Creates the charge row for a period that hasn't been billed yet (advance months). */
+    private RentCharge createPeriodCharge(
+            RentUnit unit, RentTenant tenant, PeriodPlan plan, com.scanny.entity.RentLease lease) {
+        RentCharge c = new RentCharge();
+        c.setTenant(tenant);
+        c.setUnit(unit);
+        if (lease != null) c.setLease(lease);
+        c.setAmount(plan.amount());
+        c.setCurrency(unit.getProperty().getCurrency());
+        c.setPeriodLabel(plan.label());
+        c.setPeriodStart(plan.start());
+        c.setDueDate(plan.due());
+        c.setStatus(RentChargeStatus.UNPAID);
+        c.setCreatedAt(Instant.now());
+        c.setCreatedBy("tenant-pay");
+        if ("ADVANCE".equals(plan.kind())) c.setNotes("Paid in advance by tenant");
+        return chargeRepository.save(c);
     }
 
     // ── Complete payment (gateway callback) ───────────────────────────────────
@@ -521,45 +825,75 @@ public class RentPaymentService {
      */
     @Transactional
     public void completePayment(String transactionRef, Integer confirmedAmount) {
-        // Lock the row immediately — prevents concurrent completion
-        RentPayment payment = paymentRepository
-                .findByTransactionRefForUpdate(transactionRef)
-                .orElse(null);
+        // Lock every row settled by this prompt (one row normally; several when one
+        // payment covers multiple months) — prevents concurrent completion.
+        List<RentPayment> group = paymentRepository.findGroupByRefForUpdate(transactionRef);
 
-        if (payment == null) {
+        if (group.isEmpty()) {
             log.warn("[Rent] completePayment: no payment found for ref {}", transactionRef);
             return;
         }
 
+        List<RentPayment> toComplete = group.stream()
+                .filter(p -> p.getStatus() != RentPaymentStatus.Completed)
+                .toList();
+
         // Idempotent — already processed
-        if (payment.getStatus() == RentPaymentStatus.Completed) {
+        if (toComplete.isEmpty()) {
             log.debug("[Rent] completePayment: already completed for ref {}", transactionRef);
             return;
         }
 
         // Verify the gateway-confirmed amount matches what we recorded
-        if (confirmedAmount != null && confirmedAmount != payment.getAmount()) {
+        long expected = toComplete.stream().mapToLong(RentPayment::getAmount).sum();
+        if (confirmedAmount != null && confirmedAmount != expected) {
             log.error("[Rent] Amount mismatch for {}: recorded={} confirmed={}",
-                    transactionRef, payment.getAmount(), confirmedAmount);
+                    transactionRef, expected, confirmedAmount);
             // Mark failed — do not credit an amount we didn't expect
-            payment.setStatus(RentPaymentStatus.Failed);
-            payment.setFailedAt(Instant.now());
-            payment.setFailureReason("Amount mismatch: expected " + payment.getAmount()
-                    + ", gateway confirmed " + confirmedAmount);
-            paymentRepository.save(payment);
+            for (RentPayment p : toComplete) {
+                p.setStatus(RentPaymentStatus.Failed);
+                p.setFailedAt(Instant.now());
+                p.setFailureReason("Amount mismatch: expected " + expected
+                        + ", gateway confirmed " + confirmedAmount);
+                paymentRepository.save(p);
+            }
             return;
         }
 
-        payment.setStatus(RentPaymentStatus.Completed);
-        payment.setPaidAt(Instant.now());
-        paymentRepository.save(payment);
+        List<String> periods = new java.util.ArrayList<>();
+        RentCharge firstCharge = null;
+        java.util.Set<String> leaseIds = new java.util.LinkedHashSet<>();
+        for (RentPayment payment : toComplete) {
+            payment.setStatus(RentPaymentStatus.Completed);
+            payment.setPaidAt(Instant.now());
+            paymentRepository.save(payment);
 
-        // Reload charge with payments to recompute status correctly
-        RentCharge charge = chargeRepository.findById(payment.getCharge().getId()).orElse(null);
-        if (charge != null) {
-            chargeService.recomputeStatus(charge);
-            sendPaymentReceipts(payment, charge);
+            // Reload charge with payments to recompute status correctly
+            RentCharge charge = chargeRepository.findById(payment.getCharge().getId()).orElse(null);
+            if (charge != null) {
+                chargeService.recomputeStatus(charge);
+                periods.add(charge.getPeriodLabel());
+                if (firstCharge == null) firstCharge = charge;
+                if (charge.getLease() != null) leaseIds.add(charge.getLease().getId());
+            }
+            publishRentAccountingEvent(payment);
         }
+
+        // Paying for months past the lease end renews the lease automatically.
+        for (String leaseId : leaseIds) {
+            try {
+                leaseService.autoRenewForPaidCycles(leaseId);
+            } catch (RuntimeException e) {
+                log.error("[Rent] Auto-renew failed for lease {}: {}", leaseId, e.getMessage(), e);
+            }
+        }
+        if (firstCharge != null) {
+            // One receipt for the whole prompt, listing every month it covered.
+            sendPaymentReceipts(toComplete.get(0), firstCharge, expected, String.join(", ", periods));
+        }
+    }
+
+    private void publishRentAccountingEvent(RentPayment payment) {
 
         // ── Accounting event ──────────────────────────────────────────────────
         try {
@@ -605,14 +939,14 @@ public class RentPaymentService {
      * landlord / property owner. Both are best-effort — failures are logged but
      * do not roll back the payment.
      */
-    private void sendPaymentReceipts(RentPayment payment, RentCharge charge) {
+    private void sendPaymentReceipts(
+            RentPayment payment, RentCharge charge, long totalAmount, String period) {
         try {
             RentUnit unit        = charge.getUnit();
             RentTenant tenant    = charge.getTenant();
             RentProperty property = unit.getProperty();
 
-            String period  = charge.getPeriodLabel();
-            String amount  = String.format(Locale.US, "%,d %s", payment.getAmount(), payment.getCurrency());
+            String amount  = String.format(Locale.US, "%,d %s", totalAmount, payment.getCurrency());
             String txnRef  = payment.getTransactionRef();
             String unitNum = unit.getUnitNumber();
             String propName = property.getName();
@@ -661,13 +995,14 @@ public class RentPaymentService {
      */
     @Transactional
     public void failPayment(String transactionRef, String reason) {
-        paymentRepository.findByTransactionRef(transactionRef).ifPresent(payment -> {
-            if (payment.getStatus() == RentPaymentStatus.Completed) return;
+        // A multi-month payment fails (and releases its reserved balances) as one.
+        for (RentPayment payment : paymentRepository.findGroupByRefForUpdate(transactionRef)) {
+            if (payment.getStatus() == RentPaymentStatus.Completed) continue;
             payment.setStatus(RentPaymentStatus.Failed);
             payment.setFailedAt(Instant.now());
             payment.setFailureReason(reason);
             paymentRepository.save(payment);
-        });
+        }
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
@@ -695,7 +1030,13 @@ public class RentPaymentService {
             return charge;
         }
 
-        String period = currentPeriod();
+        // Same label the pay page shows: the running lease cycle's start month.
+        String period = leaseService.findActiveLeaseForTenant(tenant.getId())
+                .map(l -> l.currentCycleStart(LocalDate.now(ZoneId.of(
+                        unit.getProperty().getTimezone() != null
+                                ? unit.getProperty().getTimezone() : "Africa/Kampala"))))
+                .map(LeaseService::toPeriodLabel)
+                .orElseGet(this::currentPeriod);
         return chargeRepository.findByTenant_IdAndPeriodLabel(tenant.getId(), period)
                 .orElseGet(() -> {
                     // Auto-create charge if none exists (prevents blocking payment)

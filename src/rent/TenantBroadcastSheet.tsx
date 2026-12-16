@@ -37,6 +37,10 @@ export function TenantBroadcastSheet({ token, isOpen, onClose, onUnreadChange }:
         const list = data.broadcasts ?? []
         setBroadcasts(list)
         onUnreadChange?.(data.unreadCount ?? list.length)
+        // Showing them counts as seen, even if the tenant never dismisses them.
+        for (const b of list) {
+          if (!b.readAt) void tenantBroadcastApi.markRead(token, b.id).catch(() => {})
+        }
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Failed to load messages')
       } finally {
@@ -55,7 +59,7 @@ export function TenantBroadcastSheet({ token, isOpen, onClose, onUnreadChange }:
       return next
     })
     try {
-      await tenantBroadcastApi.markRead(token, id)
+      await tenantBroadcastApi.dismiss(token, id)
     } catch {
       // Reload on failure so the message can reappear
       try {

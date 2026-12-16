@@ -146,6 +146,19 @@ public class RentMaintenanceService {
             throw new ApiException(400, "Nothing to update");
         }
 
+        // A query can only be worked on (IN_PROGRESS / RESOLVED) once a team member with a
+        // contact phone is assigned — otherwise the tenant has nobody to reach.
+        String effectiveStatus = hasStatus ? status.trim().toUpperCase() : r.getStatus();
+        if ("IN_PROGRESS".equals(effectiveStatus) || "RESOLVED".equals(effectiveStatus)) {
+            String effName = assigneeName != null ? assigneeName.trim() : r.getAssigneeName();
+            String effPhone = assigneePhone != null ? assigneePhone.trim() : r.getAssigneePhone();
+            if (effName == null || effName.isBlank() || effPhone == null || effPhone.isBlank()) {
+                throw new ApiException(400,
+                        "Assign a team member with a phone number before moving this query to "
+                                + ("IN_PROGRESS".equals(effectiveStatus) ? "In progress" : "Resolved"));
+            }
+        }
+
         if (hasStatus) {
             String normalized = status.trim().toUpperCase();
             if ("CLOSED".equals(normalized)) {

@@ -160,8 +160,19 @@ export function MaintenanceTab({
 
   /** PATCH a card. `optimistic` previews the change immediately and rolls back on failure. */
   async function patchCard(card: MaintenanceRequest, req: PatchMaintenanceRequest, optimistic = false): Promise<boolean> {
-    setUpdatingId(card.id)
     setActionError(null)
+    // Can't start/resolve a query until someone with a phone number is assigned.
+    const target = req.status?.toUpperCase()
+    if (target === 'IN_PROGRESS' || target === 'RESOLVED') {
+      const name = (req.assigneeName ?? card.assigneeName ?? '').trim()
+      const phone = (req.assigneePhone ?? card.assigneePhone ?? '').trim()
+      if (!name || !phone) {
+        setActionError('Assign a team member with a phone number first, then move the query.')
+        setEditingId(card.id)
+        return false
+      }
+    }
+    setUpdatingId(card.id)
     const closing = req.status?.toUpperCase() === 'CLOSED'
     if (optimistic) {
       if (closing) removeRequest(card.propertyId, card.id)

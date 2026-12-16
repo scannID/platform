@@ -101,7 +101,7 @@ public class SecurityConfig {
             })
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
-                .requestMatchers("/health", "/api/health", "/actuator/health", "/actuator/health/**").permitAll()
+                .requestMatchers("/health", "/api/health", "/health/ready", "/api/health/ready", "/actuator/health", "/actuator/health/**").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/auth/merchant/register").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/auth/rent-manager/register").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/businesses/*/menu").permitAll()

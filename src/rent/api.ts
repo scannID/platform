@@ -27,6 +27,7 @@ import type {
   CreateTenantRequest,
   GenerateChargesRequest,
   InitiateRentPaymentRequest,
+  PayablePeriodsResponse,
   UpdatePropertyRequest,
   UpdateTenantRequest,
   RegisterRentManagerRequest,
@@ -80,6 +81,19 @@ function resolveBase(): string {
 
 const BASE = resolveBase()
 
+/** Backend reachability for the LIVE badge: true only when the API answers and its database is up. */
+export async function pingBackend(timeoutMs = 5000): Promise<boolean> {
+  const ctrl = new AbortController()
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs)
+  try {
+    const res = await fetch(`${BASE}/health/ready`, { cache: 'no-store', signal: ctrl.signal })
+    return res.ok
+  } catch {
+    return false
+  } finally {
+    clearTimeout(timer)
+  }
+}
 // ── Access key storage ────────────────────────────────────────────────────────
 
 const ACCESS_KEY_STORAGE = 'scanny-rent-access-key'
@@ -258,15 +272,25 @@ export const rentPublicApi = {
   listMyMaintenance: (token: string): Promise<MaintenanceRequest[]> =>
     publicGet(`/public/rent/maintenance/${encodeURIComponent(token)}`),
 
-  /** Unread manager broadcasts for this pay token (vanish after read). */
+  /** Manager broadcasts still in this pay token's inbox (vanish only once dismissed). */
   listMyBroadcasts: (
     token: string,
   ): Promise<{ broadcasts: TenantBroadcastMessage[]; unreadCount: number }> =>
     publicGet(`/public/rent/pay/${encodeURIComponent(token)}/broadcasts`),
 
-  /** Acknowledge a broadcast — removes it from the unread inbox. */
+  /** Record that the tenant has seen a broadcast — it stays in the inbox. */
   markBroadcastRead: (token: string, receiptId: string): Promise<void> =>
     publicPost(`/public/rent/pay/${encodeURIComponent(token)}/broadcasts/${encodeURIComponent(receiptId)}/read`),
+
+  /** Dismiss a broadcast — removes it from the inbox (also counts as seen). */
+  dismissBroadcast: (token: string, receiptId: string): Promise<void> =>
+    publicPost(`/public/rent/pay/${encodeURIComponent(token)}/broadcasts/${encodeURIComponent(receiptId)}/dismiss`),
+
+  /** Months the tenant can pay now: unpaid past months, the current one, and up to two ahead. */
+  listPayablePeriods: (token: string, unitId?: string | null): Promise<PayablePeriodsResponse> =>
+    publicGet(
+      `/public/rent/pay/${encodeURIComponent(token)}/periods${unitId ? `?unitId=${encodeURIComponent(unitId)}` : ''}`,
+    ),
 
   /** Initiate a MoMo rent payment. */
   initiatePayment: (
@@ -705,6 +729,10 @@ export const rentDashboardApi = {
       `/rent/dashboard/properties/${encodeURIComponent(propertyId)}/broadcasts/${encodeURIComponent(broadcastId)}/receipts`,
     ),
 
+  /** Delivery state (Notified/Delivered/Seen/Failed) of the automatic overdue reminders. */
+  getDispatchStatus: (propertyId: string): Promise<unknown> =>
+    get(`/rent/dashboard/properties/${encodeURIComponent(propertyId)}/dispatch-status`),
+
   /** Get broadcast analytics/stats. */
   getBroadcastStats: (propertyId: string): Promise<unknown> =>
     get(`/rent/dashboard/properties/${encodeURIComponent(propertyId)}/broadcasts-stats`),
@@ -736,13 +764,17 @@ export const rentDashboardApi = {
 // ── Tenant broadcast API (pay-token inbox) ────────────────────────────────────
 
 export const tenantBroadcastApi = {
-  /** Unread broadcasts for this pay token — read ones are omitted. */
+  /** Broadcasts for this pay token that have not been dismissed. */
   listBroadcasts: (
     token: string,
   ): Promise<{ broadcasts: TenantBroadcastMessage[]; unreadCount: number }> =>
     rentPublicApi.listMyBroadcasts(token),
 
-  /** Mark as read — message vanishes from the inbox. */
+  /** Mark as seen — message stays in the inbox until dismissed. */
   markRead: (token: string, receiptId: string): Promise<void> =>
     rentPublicApi.markBroadcastRead(token, receiptId),
+
+  /** Dismiss — message vanishes from the inbox. */
+  dismiss: (token: string, receiptId: string): Promise<void> =>
+    rentPublicApi.dismissBroadcast(token, receiptId),
 }

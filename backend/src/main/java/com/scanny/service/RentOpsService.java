@@ -194,8 +194,19 @@ public class RentOpsService {
         } else {
             status = "NONE";
         }
+        // What the tenant handed over at assignment: monthly rent × months paid
+        // (rent months + 1 month when a security deposit was taken).
+        long monthlyRent = 0;
+        int monthsPaid = 0;
+        RentLease lease = leaseRepository.findByUnit_IdAndStatus(unitId, RentLeaseStatus.ACTIVE)
+                .orElse(null);
+        if (lease != null) {
+            monthlyRent = lease.getMonthlyAmountSnapshot();
+            monthsPaid = lease.getPrepaidMonths() + (lease.isSecurityDepositReceived() ? 1 : 0);
+        }
         return new RentDtos.DepositLedgerResponse(
-                propertyId, unitId, held, received, refunded, deducted, status, entries);
+                propertyId, unitId, held, received, refunded, deducted, status, entries,
+                monthlyRent, monthsPaid, monthlyRent * monthsPaid);
     }
 
     // ── Vacancy pipeline (viewing leads) ──────────────────────────────────────

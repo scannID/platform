@@ -241,7 +241,7 @@ export function RentPhotoStrip() {
         FROM THE PROPERTY
       </div>
       <h2 style={{ fontFamily: FONT, fontWeight: 700, fontSize: 'clamp(18px,2.5vw,26px)', letterSpacing: '-0.01em', color: C.inkSoft, margin: '0 0 34px', textAlign: 'center' }}>
-        Real landlords, real tenants
+        Real landlords for Real tenants
       </h2>
       <div style={{ display: 'flex', justifyContent: 'center', gap: 28, flexWrap: 'wrap', maxWidth: 1000, margin: '0 auto' }}>
         {rentPhotos.map((p) => (

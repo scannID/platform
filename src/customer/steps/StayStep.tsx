@@ -108,8 +108,8 @@ export function StayStep({
     const stayTotal = nightly * nights
     return (
       <div className="cm-step cm-step-enter cm-panel">
-        <button type="button" className="cm-ghost-btn" onClick={() => setSelectedId(null)}>
-          <ArrowLeft size={16} /> All rooms
+        <button type="button" className="cm-ghost-btn" onClick={() => setSelectedId(null)} aria-label="Back to all rooms">
+          <ArrowLeft size={16} />
         </button>
         <div className="cm-stay-gallery">
           {gallery.length > 0 ? (

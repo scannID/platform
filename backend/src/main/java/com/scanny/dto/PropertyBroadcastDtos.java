@@ -178,4 +178,16 @@ public class PropertyBroadcastDtos {
         int totalRead,
         double readRate
     ) {}
+
+    /** Delivery state of the automatic overdue reminder for one rent charge. */
+    public record DispatchStatusItem(
+        String unitId,
+        Long chargeId,
+        String broadcastId,
+        /** NOTIFIED | DELIVERED | SEEN | FAILED */
+        String status,
+        /** Delivery channels used: WHATSAPP and/or IN_APP (empty until a receipt exists). */
+        List<String> channels,
+        Instant sentAt
+    ) {}
 }

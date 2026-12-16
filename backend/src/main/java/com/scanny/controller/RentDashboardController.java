@@ -309,7 +309,12 @@ public class RentDashboardController {
         var unit = unitRepository.findById(unitId)
                 .filter(u -> u.getProperty().getId().equals(propertyId))
                 .orElseThrow(() -> new ApiException(404, "Unit not found"));
-        return leaseService.findActiveLease(unitId)
+        // The running lease, or the just-ended one a tenant is still holding over on
+        // (so the manager can still give notice or terminate it).
+        var lease = leaseService.findActiveLease(unitId)
+                .or(() -> unit.getActiveTenant() == null ? java.util.Optional.empty()
+                        : leaseService.findRenewableLeaseForTenant(unit.getActiveTenant().getId()));
+        return lease
                 .map(leaseService::toResponse)
                 .orElseThrow(() -> new ApiException(404, "No active lease for this unit"));
     }
@@ -609,6 +614,20 @@ public class RentDashboardController {
         RentAccount account = resolveAccount(jwt, accessKey);
         propertyService.requireAnyAccess(account, propertyService.requireProperty(propertyId));
         return broadcastService.getBroadcastStats(propertyId);
+    }
+
+    /**
+     * Delivery state of the automatic overdue reminders (Notified → Delivered → Seen / Failed),
+     * one entry per rent charge. Read-only: reminders are sent automatically.
+     */
+    @GetMapping("/properties/{propertyId}/dispatch-status")
+    public List<PropertyBroadcastDtos.DispatchStatusItem> getDispatchStatus(
+            @AuthenticationPrincipal Jwt jwt,
+            @RequestHeader(value = ACCESS_KEY_HEADER, required = false) String accessKey,
+            @PathVariable String propertyId) {
+        RentAccount account = resolveAccount(jwt, accessKey);
+        propertyService.requireAnyAccess(account, propertyService.requireProperty(propertyId));
+        return broadcastService.listDispatchStatus(propertyId);
     }
 
     @PostMapping("/properties/{propertyId}/broadcasts/{broadcastId}/cancel")

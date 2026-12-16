@@ -233,12 +233,12 @@ export function UnitSheet({
             </div>
             <div style={{ marginTop: 14, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px 16px', fontSize: 12 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}>
-                <span style={{ color: 'var(--muted-foreground)' }}>Held</span>
+                <span style={{ color: 'var(--muted-foreground)' }}>Held (1 month)</span>
                 <span style={{ fontWeight: 700 }}>{money(ledger?.depositHeld ?? 0, currency)}</span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}>
-                <span style={{ color: 'var(--muted-foreground)' }}>Received</span>
-                <span style={{ fontWeight: 700 }}>{money(ledger?.depositReceived ?? 0, currency)}</span>
+                <span style={{ color: 'var(--muted-foreground)' }}>Paid (total)</span>
+                <span style={{ fontWeight: 700 }}>{money((ledger?.totalPaid ?? 0) > 0 ? ledger!.totalPaid! : (ledger?.depositReceived ?? 0), currency)}</span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}>
                 <span style={{ color: 'var(--muted-foreground)' }}>Refunded</span>
@@ -249,6 +249,12 @@ export function UnitSheet({
                 <span style={{ fontWeight: 700 }}>{money(ledger?.depositDeducted ?? 0, currency)}</span>
               </div>
             </div>
+            {(ledger?.monthsPaid ?? 0) > 0 && (ledger?.monthlyRent ?? 0) > 0 && (
+              <p style={{ margin: '10px 0 0', fontSize: 11, color: 'var(--muted-foreground)', lineHeight: 1.45 }}>
+                {ledger!.monthsPaid} {ledger!.monthsPaid === 1 ? 'month' : 'months'} paid × {money(ledger!.monthlyRent!, currency)} = {money(ledger!.totalPaid ?? 0, currency)}.
+                {(ledger!.depositHeld > 0 || ledger!.depositReceived > 0) ? ' One month of that is held as the refundable deposit.' : ''}
+              </p>
+            )}
             {(ledger?.entries?.length ?? 0) > 0 && (
               <div style={{ marginTop: 14, maxHeight: 168, overflowY: 'auto', borderTop: '1px solid var(--border)', paddingTop: 12, display: 'grid', gap: 10 }}>
                 {ledger!.entries.map((e) => (

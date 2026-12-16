@@ -133,6 +133,55 @@ public class LeaseReminderService {
         }
     }
 
+    /** Tells the tenant their tenancy was ended by the manager. Never throws. */
+    @Transactional
+    public void queueTerminated(RentLease lease) {
+        try {
+            List<String> channels = channels();
+            RentTenant tenant = lease.getTenant();
+            if (channels.isEmpty() || tenant == null || isBlank(tenant.getPhone())) return;
+            RentUnit unit = lease.getUnit();
+            String body = String.format(
+                    "Lease ended - %s, Unit %s.%nYour property manager has ended your tenancy. "
+                            + "Please contact them to arrange move-out and any final payments.",
+                    unit.getProperty().getName(), unit.getUnitNumber());
+            for (String channel : channels) {
+                queue(lease, "TERMINATED", channel, tenant.getPhone(), body);
+            }
+        } catch (RuntimeException e) {
+            log.warn("[LeaseReminder] Could not queue termination message for lease {}: {}", lease.getId(), e.getMessage());
+        }
+    }
+
+    // ── Automatic renewal ─────────────────────────────────────────────────────
+
+    /**
+     * Tells the tenant their lease was renewed because they paid. Event type carries the new
+     * end date, so each renewal is announced once. Never throws.
+     */
+    @Transactional
+    public void queueAutoRenewed(RentLease lease, int monthsAdded) {
+        try {
+            List<String> channels = channels();
+            RentTenant tenant = lease.getTenant();
+            if (channels.isEmpty() || tenant == null || isBlank(tenant.getPhone())) return;
+
+            RentUnit unit = lease.getUnit();
+            String body = String.format(
+                    "Lease renewed - %s, Unit %s.%nThanks for your payment. Your lease has been renewed "
+                            + "by %d month%s and now runs until %s.%nIf you do not wish to continue, "
+                            + "please contact your property manager.%nYour account: %s",
+                    unit.getProperty().getName(), unit.getUnitNumber(), monthsAdded,
+                    monthsAdded == 1 ? "" : "s", lease.getLeaseEnd(), accountUrl(lease));
+            String eventType = "AUTO_RENEWED_" + lease.getLeaseEnd();
+            for (String channel : channels) {
+                queue(lease, eventType, channel, tenant.getPhone(), body);
+            }
+        } catch (RuntimeException e) {
+            log.warn("[LeaseReminder] Could not queue renewal message for lease {}: {}", lease.getId(), e.getMessage());
+        }
+    }
+
     // ── Helpers ───────────────────────────────────────────────────────────────
 
     private boolean queue(RentLease lease, String eventType, String channel, String recipient, String body) {
@@ -161,7 +210,8 @@ public class LeaseReminderService {
         String when = daysLeft == 1 ? "tomorrow" : "in " + daysLeft + " days";
         String move = lease.getNoticeEffectiveDate() != null
                 ? "Your move-out date is " + lease.getNoticeEffectiveDate() + "."
-                : "To renew or arrange your move-out, please contact your property manager.";
+                : "Your lease renews automatically when you pay the next month's rent. "
+                        + "If you plan to move out, please tell your property manager.";
         return String.format(
                 "Lease reminder - %s, Unit %s.%nYour lease ends %s (%s). %s%nYour account: %s",
                 prop.getName(), unit.getUnitNumber(), when, lease.getLeaseEnd(), move, accountUrl(lease));

@@ -41,6 +41,10 @@ public class PropertyBroadcastReceipt {
     @Column(name = "read_at")
     private Instant readAt;
 
+    /** When the tenant dismissed the message from their inbox (null = still shown). */
+    @Column(name = "dismissed_at")
+    private Instant dismissedAt;
+
     /** Delivery channel used: IN_APP, WHATSAPP, EMAIL. */
     @Column(name = "delivery_channel", nullable = false, length = 32)
     private String deliveryChannel = "IN_APP";
@@ -91,6 +95,9 @@ public class PropertyBroadcastReceipt {
 
     public Instant getReadAt() { return readAt; }
     public void setReadAt(Instant readAt) { this.readAt = readAt; }
+
+    public Instant getDismissedAt() { return dismissedAt; }
+    public void setDismissedAt(Instant dismissedAt) { this.dismissedAt = dismissedAt; }
 
     public String getDeliveryChannel() { return deliveryChannel; }
     public void setDeliveryChannel(String deliveryChannel) { this.deliveryChannel = deliveryChannel; }

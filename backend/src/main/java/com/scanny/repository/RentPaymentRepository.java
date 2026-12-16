@@ -26,6 +26,14 @@ public interface RentPaymentRepository extends JpaRepository<RentPayment, Long> 
     @Query("SELECT p FROM RentPayment p WHERE p.transactionRef = :ref")
     Optional<RentPayment> findByTransactionRefForUpdate(@Param("ref") String ref);
 
+    /**
+     * Every payment row settled by one gateway prompt: the primary row (matched by
+     * transactionRef) plus any sibling rows that share its group ref. Locked for update.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT p FROM RentPayment p WHERE p.transactionRef = :ref OR p.paymentGroupRef = :ref ORDER BY p.id")
+    List<RentPayment> findGroupByRefForUpdate(@Param("ref") String ref);
+
     /** Finds all PENDING payments created before a given instant (for reconciliation). */
     @Query("SELECT p FROM RentPayment p WHERE p.status = 'Pending' AND p.createdAt < :before")
     List<RentPayment> findPendingCreatedBefore(@Param("before") Instant before);

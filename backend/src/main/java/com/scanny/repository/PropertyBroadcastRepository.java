@@ -50,4 +50,11 @@ public interface PropertyBroadcastRepository extends JpaRepository<PropertyBroad
         WHERE pb.property.id = :propertyId
         """)
     Object[] countByStatus(@Param("propertyId") String propertyId, @Param("now") Instant now);
+
+    /** True when an automatic reminder was already created for this charge. */
+    boolean existsBySourceChargeId(Long sourceChargeId);
+
+    /** Automatic reminders for a property created since the given instant (newest first). */
+    List<PropertyBroadcast> findByProperty_IdAndSourceChargeIdIsNotNullAndCreatedAtAfterOrderByCreatedAtDesc(
+            String propertyId, Instant since);
 }

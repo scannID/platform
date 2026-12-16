@@ -232,4 +232,24 @@ public interface RentChargeRepository extends JpaRepository<RentCharge, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT c FROM RentCharge c WHERE c.id = :id")
     Optional<RentCharge> findByIdForUpdate(@Param("id") Long id);
+
+    /**
+     * Open charges whose due date has passed (but not older than {@code since}), with everything the
+     * automatic overdue notifier needs already loaded.
+     */
+    @Query("""
+        SELECT DISTINCT c FROM RentCharge c
+        JOIN FETCH c.unit u
+        JOIN FETCH u.property
+        JOIN FETCH c.tenant t
+        LEFT JOIN FETCH c.payments
+        WHERE c.status IN ('UNPAID', 'PARTIAL', 'OVERDUE')
+          AND c.dueDate <= :today
+          AND c.dueDate >= :since
+          AND t.active = true
+        ORDER BY c.dueDate ASC
+        """)
+    List<RentCharge> findPastDueForAutoNotify(
+            @Param("today") LocalDate today,
+            @Param("since") LocalDate since);
 }

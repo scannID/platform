@@ -257,7 +257,51 @@ public final class RentDtos {
              * period's charge if it doesn't exist yet and apply the payment to it.
              * When false or null, payment is applied to the current period's charge.
              */
-            Boolean payAhead
+            Boolean payAhead,
+            /**
+             * Rent periods (period labels from {@code /pay/{token}/periods}) to settle with
+             * this one payment, e.g. last month's arrears plus the next one or two months.
+             * Must be the oldest payable periods, in order; each is paid in full.
+             * When present, {@code amount} and {@code payAhead} are ignored.
+             */
+            List<String> periodLabels
+    ) {}
+
+    /** One rent period the tenant can still pay: arrears, the current cycle, or an advance month. */
+    public record PayablePeriod(
+            String periodLabel,
+            java.time.LocalDate periodStart,
+            java.time.LocalDate dueDate,
+            /** Full rent for the period (minor units). */
+            long amount,
+            /** Still unpaid (minor units). */
+            long outstanding,
+            /** Reserved by an in-flight payment (minor units). */
+            long pending,
+            /** OVERDUE | UNPAID | PARTIAL | UPCOMING */
+            String status,
+            /** ARREARS | CURRENT | ADVANCE */
+            String kind,
+            /** False while a payment for this period is already in progress. */
+            boolean payable,
+            /** True when the month falls after the lease end: paying it renews the lease. */
+            boolean renewsLease
+    ) {}
+
+    public record PayablePeriodsResponse(
+            String currency,
+            List<PayablePeriod> periods,
+            /** End of the lease the payments attach to (null when there is no lease). */
+            java.time.LocalDate leaseEnd,
+            /** ACTIVE | EXPIRED (null when there is no lease). */
+            String leaseStatus,
+            /**
+             * Why paying cannot renew the lease: NOTICE (manager issued a notice to vacate) or
+             * LAPSED (ended too long ago) — the manager has to step in. Null when renewal is open.
+             */
+            String renewalBlocked,
+            /** Move-out date from a notice to vacate, if any. */
+            java.time.LocalDate noticeEffectiveDate
     ) {}
 
     /** Update core property settings (name, address, payment config, etc.). */
@@ -718,7 +762,9 @@ public final class RentDtos {
             String paymentDestination,
             long amount,
             String currency,
-            String periodLabel
+            String periodLabel,
+            /** Every period label this payment covers (one entry for ordinary payments). */
+            List<String> periodLabels
     ) {}
 
     /**
@@ -1181,7 +1227,13 @@ public final class RentDtos {
              * Derived from ledger balances for manager UI.
              */
             String status,
-            List<DepositLedgerEntryResponse> entries
+            List<DepositLedgerEntryResponse> entries,
+            /** Monthly rent agreed on the current lease (0 when there is no lease). */
+            long monthlyRent,
+            /** Months the tenant paid up front: rent months + 1 month when a deposit was taken. */
+            int monthsPaid,
+            /** Everything handed over at assignment: monthlyRent × monthsPaid. */
+            long totalPaid
     ) {}
 
     // ── Vacancy pipeline ─────────────────────────────────────────────────────
