@@ -101,8 +101,8 @@ const topFeatures = [
     Icon: QrCode,
     title: 'Instant QR generation',
     body: 'One code, live the moment you sign up.',
-    photo: '/pexels-kampus-7289717.jpg',
-    objectPosition: 'center 40%',
+    photo: '/landing/scan-qr-woman.jpg',
+    objectPosition: 'center 30%',
   },
   {
     Icon: ClipboardList,
@@ -391,28 +391,46 @@ export function Manifest() {
 
 const galleryPhotos = [
   {
-    url: 'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=500&q=80',
-    caption: 'Table for two, order in',
+    url: '/landing/waitress.jpg',
+    caption: 'Order in, no waiting',
     rot: -5,
+    objectPosition: 'center 22%',
   },
   {
-    url: 'https://images.unsplash.com/photo-1556742049-0cfed4f6a45d?auto=format&fit=crop&w=500&q=80',
-    caption: 'Scan, tap, done',
+    url: '/landing/keys-agent.jpg',
+    caption: 'Keys, handed over',
     rot: 3,
+    objectPosition: 'center 12%',
   },
   {
-    url: 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?auto=format&fit=crop&w=500&q=80',
-    caption: 'Kitchen keeps up',
+    url: '/landing/scan-pos.jpg',
+    caption: 'Scan, tap, pay',
     rot: -2,
   },
   {
-    url: 'https://images.unsplash.com/photo-1470229722913-7c0e2dbbafd3?auto=format&fit=crop&w=500&q=80',
-    caption: 'Gate night, tickets scanning',
+    url: '/landing/restaurant-friends.jpg',
+    caption: 'Table scanned, food on the way',
     rot: 4,
+    objectPosition: 'center 42%',
+  },
+  {
+    url: '/landing/lagos-couple-laptop.jpg',
+    caption: 'Rent paid from the couch',
+    rot: -3,
   },
 ]
 
-export function Polaroid({ url, caption, rot }: { url: string; caption: string; rot: number }) {
+export function Polaroid({
+  url,
+  caption,
+  rot,
+  objectPosition = 'center',
+}: {
+  url: string
+  caption: string
+  rot: number
+  objectPosition?: string
+}) {
   return (
     <div
       style={{
@@ -456,6 +474,7 @@ export function Polaroid({ url, caption, rot }: { url: string; caption: string; 
             width: '100%',
             height: '100%',
             objectFit: 'cover',
+            objectPosition,
             display: 'block',
             filter: 'sepia(0.12) contrast(1.03)',
           }}
@@ -493,7 +512,7 @@ export function PhotoStrip() {
           textAlign: 'center',
         }}
       >
-        FROM THE COUNTER
+        FROM THE COUNTER &amp; THE PROPERTY
       </div>
 
       <h2
@@ -507,7 +526,7 @@ export function PhotoStrip() {
           textAlign: 'center',
         }}
       >
-        Real tables, real gates
+        Real tables, real tenants
       </h2>
 
       <div
@@ -516,7 +535,7 @@ export function PhotoStrip() {
           justifyContent: 'center',
           gap: 28,
           flexWrap: 'wrap',
-          maxWidth: 1000,
+          maxWidth: 1140,
           margin: '0 auto',
         }}
       >

@@ -128,6 +128,9 @@ scanny:
     api-url: ${WHATSAPP_API_URL:}
     api-token: ${WHATSAPP_API_TOKEN:}
     from-number: ${WHATSAPP_FROM_NUMBER:}
+    # Meta status webhook (delivered / read): callback = /api/public/whatsapp/webhook
+    webhook-verify-token: ${WHATSAPP_WEBHOOK_VERIFY_TOKEN:}
+    app-secret: ${WHATSAPP_APP_SECRET:}
     ticket-template: ${WHATSAPP_TICKET_TEMPLATE:}
     # Restaurant CRM Meta templates (submit in Meta Business Manager; fallback uses sample order template).
     crm-language: ${WHATSAPP_CRM_LANGUAGE:en_US}

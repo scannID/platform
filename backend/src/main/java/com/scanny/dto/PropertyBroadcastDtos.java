@@ -146,7 +146,10 @@ public class PropertyBroadcastDtos {
         Instant readAt,
         boolean read,
         String deliveryChannel,
-        String deliveryError
+        String deliveryError,
+        String whatsappStatus,        // SENT, DELIVERED, READ, FAILED (null = not sent via WhatsApp)
+        Instant whatsappDeliveredAt,
+        Instant whatsappReadAt
     ) {
         public static BroadcastReceiptResponse from(PropertyBroadcastReceipt receipt) {
             RentTenant tenant = receipt.getTenant();
@@ -159,7 +162,10 @@ public class PropertyBroadcastDtos {
                 receipt.getReadAt(),
                 receipt.getReadAt() != null,
                 receipt.getDeliveryChannel(),
-                receipt.getDeliveryError()
+                receipt.getDeliveryError(),
+                receipt.getWhatsappStatus(),
+                receipt.getWhatsappDeliveredAt(),
+                receipt.getWhatsappReadAt()
             );
         }
     }

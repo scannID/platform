@@ -462,7 +462,7 @@ export default function KoddlyLandingPage({
                   cursor: 'pointer',
                 }}
               >
-                Property Management
+                Rent Collection
               </button>
 
               <button
@@ -711,7 +711,7 @@ export default function KoddlyLandingPage({
               */
               {
                 Icon: Building2,
-                label: 'LANDLORDS & PROPERTY MANAGERS',
+                label: 'LANDLORDS & PROPERTY OWNERS',
                 headline: 'Rent Collection',
                 body: 'Tenants scan a QR code per unit to pay rent by mobile money. Track paid, partial, and overdue across all units.',
                 rot: 0,
@@ -888,7 +888,7 @@ export default function KoddlyLandingPage({
         </section>
         */}
 
-        {/* PROPERTY MANAGEMENT */}
+        {/* RENT COLLECTION */}
         <section
           style={{
             padding: '80px 24px 0',
@@ -901,10 +901,10 @@ export default function KoddlyLandingPage({
               ALSO ON KODDLY
             </div>
             <h2 style={{ fontFamily: FONT, fontWeight: 800, fontSize: 'clamp(18px,2.5vw,26px)', letterSpacing: '-0.01em', color: C.ink, margin: '0 0 16px', lineHeight: 1.05 }}>
-              PROPERTY MANAGEMENT
+              RENT COLLECTION
             </h2>
-            <p style={{ fontFamily: FONT, fontSize: 14, fontWeight: 400, lineHeight: 1.7, color: C.inkSoft, maxWidth: 480, margin: '0 auto' }}>
-              Collect rent, manage leases, handle maintenance requests — all from one dashboard. Tenants scan a QR to pay and report issues from their phone.
+            <p style={{ fontFamily: FONT, fontSize: 14, fontWeight: 400, lineHeight: 1.7, color: C.inkSoft, maxWidth: 520, margin: '0 auto' }}>
+              The tech layer for collecting rent. Tenants scan a QR to pay by mobile money and report issues from their phone, while you track payments, leases and maintenance from one dashboard. You keep running your properties — Koddly handles the collecting, reminders and records.
             </p>
           </div>
 
@@ -1106,7 +1106,7 @@ export default function KoddlyLandingPage({
                   { label: 'QR Menus', onClick: onOpenRestaurantPortal ?? onGetStarted },
                   { label: 'Order Dashboard', onClick: onOpenRestaurantPortal ?? onGetStarted },
                   /* 'Event Ticketing', - Hidden for now */
-                  { label: 'Property Management', onClick: onOpenRentManager },
+                  { label: 'Rent Collection', onClick: onOpenRentManager },
                 ] as const).map(({ label: l, onClick }) => (
                   <button
                     key={l}

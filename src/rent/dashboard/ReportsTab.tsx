@@ -6,7 +6,7 @@ import type { ReportsResponse } from '../types'
 import { currentPeriod, money } from './format'
 import { MonthPicker } from '../../components/ui/date-picker'
 import { btnPrimaryStyle, btnSecondaryStyle, fieldLabelStyle } from './styles'
-import { downloadStatementCsv, printStatement } from './statementExport'
+import { downloadStatementCsv, downloadStatementPdf, printStatement } from './statementExport'
 import { EmptyState, errMsg, PageHeader, PropertySelect, type PropertyOption } from './opsShared'
 
 const AGING: { key: string; label: string; color: string }[] = [
@@ -21,7 +21,7 @@ export function ReportsTab({ properties }: { properties: PropertyOption[] }) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [period, setPeriod] = useState(currentPeriod())
-  const [stmtBusy, setStmtBusy] = useState<'print' | 'csv' | null>(null)
+  const [stmtBusy, setStmtBusy] = useState<'pdf' | 'print' | 'csv' | null>(null)
   const [stmtError, setStmtError] = useState<string | null>(null)
 
   const load = useCallback(async () => {
@@ -38,16 +38,22 @@ export function ReportsTab({ properties }: { properties: PropertyOption[] }) {
 
   useEffect(() => { void load() }, [load])
 
-  // Statements are per property: use the filter, or the only property when there is just one.
-  const statementPropertyId = propertyId || (properties.length === 1 ? properties[0].id : '')
+  // Statements are per property: own picker, defaulting to the report filter or the first property.
+  const [stmtPropertyId, setStmtPropertyId] = useState('')
+  const statementPropertyId =
+    properties.find((p) => p.id === stmtPropertyId)?.id ||
+    properties.find((p) => p.id === propertyId)?.id ||
+    properties[0]?.id ||
+    ''
 
-  async function downloadStatement(kind: 'print' | 'csv') {
+  async function downloadStatement(kind: 'pdf' | 'print' | 'csv') {
     if (!statementPropertyId) return
     setStmtBusy(kind)
     setStmtError(null)
     try {
       const s = await rentDashboardApi.getStatement(statementPropertyId, period)
-      if (kind === 'print') printStatement(s)
+      if (kind === 'pdf') await downloadStatementPdf(s)
+      else if (kind === 'print') printStatement(s)
       else downloadStatementCsv(s)
     } catch (e) {
       setStmtError(errMsg(e, 'Could not generate statement'))
@@ -139,8 +145,18 @@ export function ReportsTab({ properties }: { properties: PropertyOption[] }) {
             <div className="rounded-xl border border-border bg-card" style={{ padding: '16px 18px' }}>
               <p style={{ margin: 0, fontSize: 13, fontWeight: 700 }}>Monthly statement</p>
               <p style={{ margin: '2px 0 14px', fontSize: 12, color: 'var(--muted-foreground)' }}>
-                Charges and payments for one property. Print to save as PDF, or export CSV.
+                Charges and payments for one property. Download as PDF or CSV, or print.
               </p>
+              {properties.length > 1 && (
+                <label style={{ display: 'grid', gap: 6, marginBottom: 12 }}>
+                  <span style={fieldLabelStyle}>Property</span>
+                  <PropertySelect
+                    properties={properties}
+                    value={statementPropertyId}
+                    onChange={setStmtPropertyId}
+                  />
+                </label>
+              )}
               <label style={{ display: 'grid', gap: 6, marginBottom: 12 }}>
                 <span style={fieldLabelStyle}>Period</span>
                 <MonthPicker
@@ -153,7 +169,7 @@ export function ReportsTab({ properties }: { properties: PropertyOption[] }) {
               </label>
               {!statementPropertyId && (
                 <p style={{ margin: '0 0 10px', fontSize: 12, color: 'var(--muted-foreground)' }}>
-                  Select a property above to download its statement.
+                  Add a property to download its statement.
                 </p>
               )}
               {stmtError && <p className="scanny-error" style={{ marginBottom: 10 }}>{stmtError}</p>}
@@ -161,10 +177,18 @@ export function ReportsTab({ properties }: { properties: PropertyOption[] }) {
                 <button
                   type="button"
                   disabled={!statementPropertyId || stmtBusy != null}
-                  onClick={() => void downloadStatement('print')}
+                  onClick={() => void downloadStatement('pdf')}
                   style={{ ...btnPrimaryStyle, opacity: !statementPropertyId || stmtBusy ? 0.6 : 1 }}
                 >
-                  <Download size={15} /> {stmtBusy === 'print' ? 'Preparing…' : 'Download statement'}
+                  <Download size={15} /> {stmtBusy === 'pdf' ? 'Preparing…' : 'Download statement'}
+                </button>
+                <button
+                  type="button"
+                  disabled={!statementPropertyId || stmtBusy != null}
+                  onClick={() => void downloadStatement('print')}
+                  style={{ ...btnSecondaryStyle, opacity: !statementPropertyId || stmtBusy ? 0.6 : 1 }}
+                >
+                  {stmtBusy === 'print' ? 'Preparing…' : 'Print'}
                 </button>
                 <button
                   type="button"

@@ -254,8 +254,8 @@ if (kitchenBusinessId) {
           sessionStorage.setItem(
             AUTH_ERROR_KEY,
             isRestaurantAccount()
-              ? 'Restaurant accounts can’t open Property Management. Sign in with a properties account.'
-              : 'This account cannot open Property Management. Please sign in with a properties account.',
+              ? 'Restaurant accounts can’t open Rent Collection. Sign in with a properties account.'
+              : 'This account cannot open Rent Collection. Please sign in with a properties account.',
           )
           window.location.replace('/')
           return
@@ -298,7 +298,7 @@ if (kitchenBusinessId) {
         <div style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', background: '#fff', fontFamily: 'Outfit, sans-serif' }}>
           {phase === 'redirecting'
             ? <DanceLoader label="Signing you out…" />
-            : <DanceLoader label="Opening Property Management…" />
+            : <DanceLoader label="Opening Rent Collection…" />
           }
         </div>
       )
@@ -497,7 +497,7 @@ if (kitchenBusinessId) {
           if ((hadIntent || openedPortalUrl) && authenticated && !hasPortalSession()) {
             setAuthError(
               hasRentManagerSession()
-                ? 'Property accounts can’t open the restaurant portal. Use a restaurant account, or open Property Management instead.'
+                ? 'Property accounts can’t open the restaurant portal. Use a restaurant account, or open Rent Collection instead.'
                 : 'This account cannot open the portal. Ask your owner to invite you, or use a merchant account.',
             )
           }

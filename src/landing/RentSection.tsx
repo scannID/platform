@@ -6,7 +6,7 @@ import { statusChip } from './EventHero'
 import { Polaroid } from './Marketing'
 
 /* -------------------------------------------------------------
-   Property management — animated rent ledger scene
+   Rent collection — animated rent ledger scene
    ------------------------------------------------------------- */
 
 const rentUnits = [
@@ -122,22 +122,22 @@ const rentFeatures = [
     Icon: Banknote,
     title: 'Rent collection',
     body: 'Mobile money payments straight to your ledger. Track paid, partial, and overdue in one view.',
-    photo: 'https://images.unsplash.com/photo-1554224155-6726b3ff858f?auto=format&fit=crop&w=500&q=80',
-    objectPosition: 'center 30%',
+    photo: '/landing/mobile-money-couple.jpg',
+    objectPosition: 'center 25%',
   },
   {
     Icon: Wrench,
     title: 'Maintenance requests',
     body: 'Tenants report issues from their phone. You track and close them from the dashboard.',
-    photo: 'https://images.unsplash.com/photo-1581578731548-c64695cc6952?auto=format&fit=crop&w=500&q=80',
-    objectPosition: 'center 50%',
+    photo: '/landing/tenant-phone.jpg',
+    objectPosition: 'center 30%',
   },
   {
     Icon: FileText,
     title: 'Lease management',
     body: 'Move-in dates, lease terms, renewal notices. Everything in one place.',
-    photo: 'https://images.unsplash.com/photo-1450101499163-c8848c66ca85?auto=format&fit=crop&w=500&q=80',
-    objectPosition: 'center 30%',
+    photo: '/landing/manager-portrait.jpg',
+    objectPosition: 'center 18%',
   },
 ]
 
@@ -218,18 +218,18 @@ const rentPhotos = [
     rot: -4,
   },
   {
-    url: 'https://images.unsplash.com/photo-1484154218962-a197022b5858?auto=format&fit=crop&w=500&q=80',
-    caption: 'Keys, handed over',
+    url: '/landing/rent-paid-online.jpg',
+    caption: 'Rent, paid on time',
     rot: 3,
   },
   {
-    url: 'https://images.unsplash.com/photo-1600880292203-757bb62b4baf?auto=format&fit=crop&w=500&q=80',
-    caption: 'Rent, collected',
+    url: '/landing/manager-onsite.jpg',
+    caption: 'Managers, on site',
     rot: -2,
   },
   {
     url: 'https://images.unsplash.com/photo-1523217582562-09d0def993a6?auto=format&fit=crop&w=500&q=80',
-    caption: 'Issues, resolved',
+    caption: 'Homes, looked after',
     rot: 5,
   },
 ]

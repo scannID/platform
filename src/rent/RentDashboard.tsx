@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useState } from 'react'
 import { Toaster } from '@/components/ui/sonner'
-import { BarChart3, Building2, AlertTriangle, Bell, CalendarDays, Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, DollarSign, FileText, Home, Landmark, LayoutGrid, LogOut, Maximize2, Megaphone, Menu, MessageCircleQuestion, Minimize2, Moon, Plus, Search, Shield, SlidersHorizontal, Sun, Users, Wallet, X } from 'lucide-react'
+import { BarChart3, Building2, AlertTriangle, Bell, CalendarDays, Check, CheckCheck, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, DollarSign, FileText, Home, Landmark, LayoutGrid, LogOut, Maximize2, Megaphone, Menu, MessageCircleQuestion, Minimize2, Moon, Plus, Search, Shield, SlidersHorizontal, Sun, Users, Wallet, X } from 'lucide-react'
 import { rentDashboardApi } from './api'
 import { usePropertyManagerBroadcasts } from './hooks/usePropertyManagerBroadcasts'
 import { PropertyAnnouncementsSheet } from './PropertyAnnouncementsSheet'
@@ -48,6 +48,48 @@ import './dashboard/RentDashboard.css'
 import { canSeeTab, unionPermissionsFromPortfolio, type RentSidebarTab } from './dashboard/rentRoleCatalog'
 
 type SidebarTab = RentSidebarTab
+
+/** Rent-reminder delivery state for the Urgent Dispatch Queue. */
+type DispatchStatus = 'NOTIFIED' | 'DELIVERED' | 'SEEN' | 'FAILED'
+type DispatchTrack = { propId: string; broadcastId: string; status: DispatchStatus }
+
+const DISPATCH_TRACK_KEY = 'rent.dispatchNotifyStatus.v1'
+
+function readDispatchTrack(): Record<string, DispatchTrack> {
+  try {
+    const raw = window.localStorage.getItem(DISPATCH_TRACK_KEY)
+    return raw ? (JSON.parse(raw) as Record<string, DispatchTrack>) : {}
+  } catch {
+    return {}
+  }
+}
+
+function DispatchStatusChip({ status }: { status: DispatchStatus }) {
+  const cfg = {
+    NOTIFIED: { label: 'Notified', color: '#2563eb', icon: <Check size={12} /> },
+    DELIVERED: { label: 'Delivered', color: '#6b7280', icon: <CheckCheck size={12} /> },
+    SEEN: { label: 'Seen', color: '#059669', icon: <CheckCheck size={12} /> },
+    FAILED: { label: 'Failed', color: '#dc2626', icon: <X size={12} /> },
+  }[status]
+  return (
+    <span
+      style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 4,
+        fontSize: 11,
+        fontWeight: 700,
+        color: cfg.color,
+        border: `1px solid ${cfg.color}`,
+        borderRadius: 6,
+        padding: '3px 8px',
+      }}
+    >
+      {cfg.icon}
+      {cfg.label}
+    </span>
+  )
+}
 
 function MiniSparkline({
   values,
@@ -189,6 +231,7 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
   const [error, setError] = useState<string | null>(null)
   const [notifyingUnitId, setNotifyingUnitId] = useState<string | null>(null)
   const [notifyFlash, setNotifyFlash] = useState<string | null>(null)
+  const [dispatchTrack, setDispatchTrack] = useState<Record<string, DispatchTrack>>(readDispatchTrack)
   const [maintenanceOpenCount, setMaintenanceOpenCount] = useState(0)
   /** YYYY-MM for rent-book chart + dashboard loads (backend period). */
   const [bookPeriod, setBookPeriod] = useState(() => currentPeriod())
@@ -254,14 +297,20 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
     setError(null)
     setNotifyFlash(null)
     try {
-      await rentDashboardApi.createBroadcast(row.propId, {
+      const created = (await rentDashboardApi.createBroadcast(row.propId, {
         title: `Rent reminder · Unit ${row.unit.unitNumber}`,
         message,
         targetAudience: 'UNIT_IDS',
         targetUnitIds: [row.unit.id],
         channels: ['IN_APP', 'WHATSAPP'],
         priority: 'URGENT',
-      })
+      })) as { id?: string } | null
+      if (created?.id) {
+        setDispatchTrack((prev) => ({
+          ...prev,
+          [row.unit.id]: { propId: row.propId, broadcastId: created.id!, status: 'NOTIFIED' },
+        }))
+      }
       setNotifyFlash(row.unit.id)
       window.setTimeout(() => {
         setNotifyFlash((prev) => (prev === row.unit.id ? null : prev))
@@ -272,6 +321,66 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
       setNotifyingUnitId(null)
     }
   }, [])
+
+  // Persist dispatch status and poll receipts: Notified → Delivered → Seen (opened by tenant).
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(DISPATCH_TRACK_KEY, JSON.stringify(dispatchTrack))
+    } catch { /* storage unavailable */ }
+  }, [dispatchTrack])
+
+  const pendingTrackCount = Object.values(dispatchTrack).filter(
+    (t) => t.status === 'NOTIFIED' || t.status === 'DELIVERED',
+  ).length
+
+  useEffect(() => {
+    if (pendingTrackCount === 0) return
+    let cancelled = false
+    const poll = async () => {
+      const entries = Object.entries(dispatchTrack).filter(
+        ([, t]) => t.status === 'NOTIFIED' || t.status === 'DELIVERED',
+      )
+      const updates: Record<string, DispatchStatus> = {}
+      await Promise.all(entries.map(async ([unitId, t]) => {
+        try {
+          const res = (await rentDashboardApi.getBroadcastReceipts(t.propId, t.broadcastId)) as {
+            receipts?: {
+              readAt?: string | null
+              read?: boolean
+              deliveryError?: string | null
+              whatsappStatus?: 'SENT' | 'DELIVERED' | 'READ' | 'FAILED' | null
+            }[]
+          }
+          const receipt = res.receipts?.[0]
+          if (!receipt) return
+          // Seen = opened in WhatsApp (blue ticks) or in the tenant's in-app inbox.
+          // Delivered = reached the phone. SENT = accepted by WhatsApp, not yet on the phone.
+          const wa = receipt.whatsappStatus
+          const next: DispatchStatus =
+            receipt.read || receipt.readAt || wa === 'READ' ? 'SEEN'
+            : wa === 'FAILED' || receipt.deliveryError ? 'FAILED'
+            : wa === 'DELIVERED' || !wa ? 'DELIVERED'
+            : 'NOTIFIED'
+          if (next !== t.status) updates[unitId] = next
+        } catch { /* keep current status; retry next tick */ }
+      }))
+      if (cancelled || Object.keys(updates).length === 0) return
+      setDispatchTrack((prev) => {
+        const merged = { ...prev }
+        for (const [unitId, status] of Object.entries(updates)) {
+          if (merged[unitId]) merged[unitId] = { ...merged[unitId], status }
+        }
+        return merged
+      })
+    }
+    void poll()
+    const timer = window.setInterval(() => void poll(), 10000)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingTrackCount])
 
   /** Manager-triggered lease-end notice (in-app + WhatsApp template). */
   const notifyLeaseExpiry = useCallback(async (row: {
@@ -677,7 +786,7 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
         {!collapsed && (
           <div style={{ flex: 1, minWidth: 0 }}>
             <strong style={{ fontSize: 15, fontWeight: 800, color: 'var(--sidebar-foreground)', display: 'block', lineHeight: 1.2 }}>Koddly</strong>
-            <span style={{ fontSize: 10, fontWeight: 500, color: 'var(--muted-foreground)', display: 'block' }}>Property Management</span>
+            <span style={{ fontSize: 10, fontWeight: 500, color: 'var(--muted-foreground)', display: 'block' }}>Rent Collection</span>
           </div>
         )}
         <button
@@ -916,60 +1025,67 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
             <p style={{ margin: 0, fontSize: 13, color: 'var(--muted-foreground)' }}>{overdueQueueItems.length} overdue payments requiring attention</p>
           </div>
           {overdueQueueItems.length === 0 ? (
-            <div style={{ padding: '60px 20px', textAlign: 'center', border: '1px solid var(--border)', borderRadius: 12, background: 'var(--card)' }}>
-              <CheckCircle2 size={48} style={{ color: 'var(--primary)', marginBottom: 16 }} />
-              <p style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>All clear — no action needed!</p>
+            <div style={{ padding: '32px 20px', textAlign: 'center', border: '1px solid var(--border)', borderRadius: 12, background: 'var(--card)' }}>
+              <CheckCircle2 size={28} style={{ color: 'var(--primary)', marginBottom: 8 }} />
+              <p style={{ margin: 0, fontSize: 14, fontWeight: 600 }}>All clear — no action needed!</p>
             </div>
           ) : (
             <>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              {overdueQueuePg.pageItems.map((row) => (
-                <div key={`ov-${row.unit.id}`} style={{ padding: '20px 24px', border: '1px solid var(--border)', borderRadius: 12, background: 'var(--card)' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-                    <span style={{ width: 10, height: 10, borderRadius: '50%', background: '#dc2626', flexShrink: 0 }} />
-                    <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, flex: 1 }}>
-                      {row.unit.activeTenant?.name}
-                    </h3>
-                    <span style={{ fontSize: 11, fontWeight: 700, background: '#dc2626', color: '#fff', borderRadius: 6, padding: '3px 10px' }}>OVERDUE</span>
-                  </div>
-                  <div style={{ paddingLeft: 20, marginBottom: 12 }}>
-                    <p style={{ margin: '0 0 4px', fontSize: 20, fontWeight: 800, color: '#dc2626' }}>
-                      {money(row.currentCharge!.outstandingAmount, row.propCur)}
-                    </p>
-                    <p style={{ margin: 0, fontSize: 13, color: 'var(--muted-foreground)' }}>
-                      Unit {row.unit.unitNumber} · {row.propName}
-                    </p>
-                    <p style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--muted-foreground)' }}>
-                      Overdue {row.currentCharge?.dueDate ? `${daysUntil(row.currentCharge.dueDate) != null ? Math.abs(daysUntil(row.currentCharge.dueDate)!) : ''} days` : ''}
-                    </p>
-                  </div>
-                  <div style={{ display: 'flex', gap: 10, paddingLeft: 20 }}>
-                    <button
-                      type="button"
-                      disabled={notifyingUnitId === row.unit.id}
-                      onClick={() => void notifyTenant(row)}
-                      style={{
-                        ...btnPrimaryStyle,
-                        fontSize: 13,
-                        padding: '8px 16px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 6,
-                        opacity: notifyingUnitId === row.unit.id ? 0.7 : 1,
-                      }}
-                    >
-                      <Megaphone size={15} />
-                      {notifyingUnitId === row.unit.id
-                        ? 'Sending…'
-                        : notifyFlash === row.unit.id
-                          ? 'Notified'
-                          : 'Notify Tenant'}
-                    </button>
-                  </div>
-                </div>
-              ))}
+            <div className="overflow-hidden rounded-xl border border-border bg-card">
+              <Table>
+                <TableHeader>
+                  <TableRow className="hover:bg-transparent border-b border-border">
+                    <TableHead className="pl-5 text-[10px] font-medium tracking-widest text-muted-foreground uppercase">Tenant</TableHead>
+                    <TableHead className="text-[10px] font-medium tracking-widest text-muted-foreground uppercase">Unit</TableHead>
+                    <TableHead className="text-[10px] font-medium tracking-widest text-muted-foreground uppercase">Property</TableHead>
+                    <TableHead className="text-[10px] font-medium tracking-widest text-muted-foreground uppercase">Overdue</TableHead>
+                    <TableHead className="text-right text-[10px] font-medium tracking-widest text-muted-foreground uppercase">Owed</TableHead>
+                    <TableHead className="text-[10px] font-medium tracking-widest text-muted-foreground uppercase">Status</TableHead>
+                    <TableHead className="pr-5 text-right text-[10px] font-medium tracking-widest text-muted-foreground uppercase">Action</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {overdueQueuePg.pageItems.map((row) => {
+                    const d = row.currentCharge?.dueDate ? daysUntil(row.currentCharge.dueDate) : null
+                    const track = dispatchTrack[row.unit.id]
+                    return (
+                      <TableRow key={`ov-${row.unit.id}`} className="border-b border-border hover:bg-muted/40">
+                        <TableCell className="pl-5 py-2.5 text-sm font-medium text-foreground">{row.unit.activeTenant?.name}</TableCell>
+                        <TableCell className="text-sm text-foreground">{row.unit.unitNumber}</TableCell>
+                        <TableCell className="text-sm text-muted-foreground">{row.propName}</TableCell>
+                        <TableCell className="text-sm text-foreground">{d != null ? `${Math.abs(d)} day${Math.abs(d) === 1 ? '' : 's'}` : '—'}</TableCell>
+                        <TableCell className="text-right text-sm font-semibold font-mono" style={{ color: '#dc2626' }}>
+                          {money(row.currentCharge!.outstandingAmount, row.propCur)}
+                        </TableCell>
+                        <TableCell>
+                          {track ? <DispatchStatusChip status={track.status} /> : <span className="text-xs text-muted-foreground">Not notified</span>}
+                        </TableCell>
+                        <TableCell className="pr-5 text-right">
+                          <button
+                            type="button"
+                            disabled={notifyingUnitId === row.unit.id}
+                            onClick={() => void notifyTenant(row)}
+                            style={{
+                              ...btnPrimaryStyle,
+                              fontSize: 12,
+                              padding: '5px 12px',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 6,
+                              opacity: notifyingUnitId === row.unit.id ? 0.7 : 1,
+                            }}
+                          >
+                            <Megaphone size={13} />
+                            {notifyingUnitId === row.unit.id ? 'Sending…' : track ? 'Notify Again' : 'Notify'}
+                          </button>
+                        </TableCell>
+                      </TableRow>
+                    )
+                  })}
+                </TableBody>
+              </Table>
+              <PaginationBar pagination={overdueQueuePg} hideWhenEmpty={false} />
             </div>
-            <PaginationBar pagination={overdueQueuePg} hideWhenEmpty={false} />
             </>
           )}
         </div>
@@ -1911,10 +2027,11 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
                           <Megaphone size={13} />
                           {notifyingUnitId === row.unit.id
                             ? 'Sending…'
-                            : notifyFlash === row.unit.id
-                              ? 'Notified'
+                            : dispatchTrack[row.unit.id]
+                              ? 'Notify Again'
                               : 'Notify Tenant'}
                         </button>
+                        {dispatchTrack[row.unit.id] && <DispatchStatusChip status={dispatchTrack[row.unit.id].status} />}
                       </div>
                     </div>
                   ))}

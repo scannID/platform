@@ -49,7 +49,33 @@ public class PropertyBroadcastReceipt {
     @Column(name = "delivery_error", length = 500)
     private String deliveryError;
 
+    /** Meta message id (wamid) returned when the WhatsApp template was accepted. */
+    @Column(name = "whatsapp_message_id", length = 128)
+    private String whatsappMessageId;
+
+    /** SENT, DELIVERED, READ or FAILED — updated from Meta status webhooks. */
+    @Column(name = "whatsapp_status", length = 16)
+    private String whatsappStatus;
+
+    @Column(name = "whatsapp_delivered_at")
+    private Instant whatsappDeliveredAt;
+
+    @Column(name = "whatsapp_read_at")
+    private Instant whatsappReadAt;
+
     // ── Getters / setters ───────────────────────────────────────────────────
+
+    public String getWhatsappMessageId() { return whatsappMessageId; }
+    public void setWhatsappMessageId(String whatsappMessageId) { this.whatsappMessageId = whatsappMessageId; }
+
+    public String getWhatsappStatus() { return whatsappStatus; }
+    public void setWhatsappStatus(String whatsappStatus) { this.whatsappStatus = whatsappStatus; }
+
+    public Instant getWhatsappDeliveredAt() { return whatsappDeliveredAt; }
+    public void setWhatsappDeliveredAt(Instant whatsappDeliveredAt) { this.whatsappDeliveredAt = whatsappDeliveredAt; }
+
+    public Instant getWhatsappReadAt() { return whatsappReadAt; }
+    public void setWhatsappReadAt(Instant whatsappReadAt) { this.whatsappReadAt = whatsappReadAt; }
 
     public String getId() { return id; }
     public void setId(String id) { this.id = id; }

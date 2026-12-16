@@ -50,10 +50,61 @@ export function buildStatementHtml(s: StatementResponse): string {
 </body></html>`
 }
 
+/** Builds a real PDF and downloads it (jsPDF is loaded on demand to keep the main bundle small). */
+export async function downloadStatementPdf(s: StatementResponse): Promise<void> {
+  const [{ jsPDF }, { default: autoTable }] = await Promise.all([
+    import('jspdf'),
+    import('jspdf-autotable'),
+  ])
+  const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' })
+  const margin = 36
+
+  doc.setFontSize(16)
+  doc.setFont('helvetica', 'bold')
+  doc.text(`${s.propertyName} — Statement ${s.period}`, margin, 42)
+  doc.setFontSize(9)
+  doc.setFont('helvetica', 'normal')
+  doc.setTextColor(110)
+  doc.text(`Generated ${new Date(s.generatedAt).toLocaleString()} · ${s.currency}`, margin, 58)
+  doc.setTextColor(20)
+
+  doc.setFontSize(10)
+  doc.text(
+    `Total charged: ${n(s.totalCharged)} ${s.currency}     Total paid: ${n(s.totalPaid)} ${s.currency}     Balance: ${n(s.balance)} ${s.currency}`,
+    margin,
+    78,
+  )
+
+  autoTable(doc, {
+    startY: 92,
+    margin: { left: margin, right: margin },
+    head: [['Date', 'Type', 'Unit', 'Tenant', 'Description', 'Charged', 'Paid', 'Status']],
+    body: s.rows.length
+      ? s.rows.map((r) => [
+          r.date ?? '',
+          r.type,
+          r.unitNumber,
+          r.tenantName,
+          r.description + (r.reference ? ` (${r.reference})` : ''),
+          r.debit ? n(r.debit) : '',
+          r.credit ? n(r.credit) : '',
+          r.status ?? '',
+        ])
+      : [[{ content: 'No activity for this period.', colSpan: 8, styles: { halign: 'center' } }]],
+    foot: [['', '', '', '', 'TOTAL', n(s.totalCharged), n(s.totalPaid), `Balance ${n(s.balance)}`]],
+    styles: { fontSize: 8, cellPadding: 4 },
+    headStyles: { fillColor: [30, 41, 59] },
+    footStyles: { fillColor: [241, 245, 249], textColor: 20, fontStyle: 'bold' },
+    columnStyles: { 5: { halign: 'right' }, 6: { halign: 'right' } },
+  })
+
+  doc.save(`${s.propertyName.replace(/[^a-zA-Z0-9_-]/g, '_')}_statement_${s.period}.pdf`)
+}
+
 /** Prints via a hidden iframe (no popup blocker issues); the browser print dialog offers "Save as PDF". */
 export function printStatement(s: StatementResponse): void {
   const iframe = document.createElement('iframe')
-  iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0'
+  iframe.style.cssText = 'position:fixed;left:-10000px;top:0;width:1100px;height:800px;border:0'
   document.body.appendChild(iframe)
   const doc = iframe.contentDocument
   const win = iframe.contentWindow
@@ -97,6 +148,8 @@ export function downloadStatementCsv(s: StatementResponse): void {
   const a = document.createElement('a')
   a.href = url
   a.download = `${s.propertyName.replace(/[^a-zA-Z0-9_-]/g, '_')}_statement_${s.period}.csv`
+  document.body.appendChild(a)
   a.click()
-  URL.revokeObjectURL(url)
+  a.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }

@@ -417,38 +417,6 @@ export default function OverviewPage() {
                     {usersSummary.total > 0 ? `${Math.round((usersSummary.admins / usersSummary.total) * 100)}%` : '0%'}
                   </div>
                 </div>
-
-                {/* New users this week - highlighted */}
-                <div style={{ 
-                  marginTop: 4,
-                  padding: '12px 14px', 
-                  background: 'color-mix(in oklch, var(--chart-2) 14%, var(--card))', 
-                  borderRadius: 10, 
-                  border: '1px solid color-mix(in oklch, var(--chart-2) 28%, var(--border))'
-                }}>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                      <div style={{ 
-                        width: 32, 
-                        height: 32, 
-                        borderRadius: 8, 
-                        background: 'color-mix(in oklch, var(--chart-2) 22%, var(--card))', 
-                        display: 'flex', 
-                        alignItems: 'center', 
-                        justifyContent: 'center',
-                        border: '1px solid color-mix(in oklch, var(--chart-2) 28%, var(--border))'
-                      }}>
-                        <UserPlus size={16} style={{ color: 'var(--chart-2)' }} />
-                      </div>
-                      <span style={{ fontSize: 11, fontWeight: 400, color: 'var(--chart-2)', letterSpacing: '0.03em' }}>
-                        New this week
-                      </span>
-                    </div>
-                    <strong style={{ fontSize: 18, fontWeight: 500, color: 'var(--chart-2)' }}>
-                      +{usersSummary.newThisWeek.toLocaleString()}
-                    </strong>
-                  </div>
-                </div>
               </>
             )}
           </div>

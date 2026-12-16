@@ -56,6 +56,9 @@ public interface PropertyBroadcastReceiptRepository extends JpaRepository<Proper
      */
     Optional<PropertyBroadcastReceipt> findByBroadcast_IdAndTenant_Id(String broadcastId, String tenantId);
 
+    /** Look up the receipt for a WhatsApp message id (status webhooks). */
+    Optional<PropertyBroadcastReceipt> findByWhatsappMessageId(String whatsappMessageId);
+
     /**
      * Mark a broadcast as read for a tenant.
      */

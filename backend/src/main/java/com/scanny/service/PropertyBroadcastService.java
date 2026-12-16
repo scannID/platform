@@ -337,9 +337,16 @@ public class PropertyBroadcastService {
         // Send via WhatsApp if enabled
         if (broadcast.isSendWhatsApp() && tenant.getPhone() != null && !tenant.getPhone().isBlank()) {
             try {
-                sendWhatsAppBroadcast(broadcast, tenant);
+                String wamid = sendWhatsAppBroadcast(broadcast, tenant);
+                if (wamid != null && !wamid.isBlank() && !"ok".equals(wamid)) {
+                    receipt.setWhatsappMessageId(wamid);
+                }
+                receipt.setWhatsappStatus("SENT");
+                receipt.setDeliveryChannel("WHATSAPP");
+                receiptRepository.save(receipt);
             } catch (Exception e) {
                 log.warn("Failed to send WhatsApp broadcast to {}: {}", tenant.getPhone(), e.getMessage());
+                receipt.setWhatsappStatus("FAILED");
                 receipt.setDeliveryError("WhatsApp: " + e.getMessage());
                 receiptRepository.save(receipt);
             }
@@ -386,7 +393,8 @@ public class PropertyBroadcastService {
         };
     }
 
-    private void sendWhatsAppBroadcast(PropertyBroadcast broadcast, RentTenant tenant) {
+    /** @return Meta message id (wamid), or blank when WhatsApp is in dry-run. */
+    private String sendWhatsAppBroadcast(PropertyBroadcast broadcast, RentTenant tenant) {
         String propertyName = broadcast.getProperty().getName();
         String unitNumber = tenant.getUnit() != null ? tenant.getUnit().getUnitNumber() : "";
         String title = broadcast.getTitle() != null ? broadcast.getTitle() : "Property notice";
@@ -411,16 +419,51 @@ public class PropertyBroadcastService {
 
         log.info("Sending WhatsApp broadcast template={} to {}: {}",
                 templateKey, tenant.getPhone(), broadcast.getTitle());
-        try {
-            whatsAppService.sendCrmTemplate(
-                    tenant.getPhone(),
-                    templateKey,
-                    List.of(tenantName, propertyName, unitNumber, shortBody, payLink),
-                    preview
-            );
-        } catch (Exception ex) {
-            log.warn("WhatsApp broadcast failed for tenant {}: {}", tenant.getId(), ex.getMessage());
+        // Errors propagate so the receipt records FAILED + the reason.
+        return whatsAppService.sendCrmTemplate(
+                tenant.getPhone(),
+                templateKey,
+                List.of(tenantName, propertyName, unitNumber, shortBody, payLink),
+                preview
+        );
+    }
+
+    // ── WhatsApp status webhook (Meta Cloud API) ──────────────────────────────
+
+    /**
+     * Apply a Meta status update (sent / delivered / read / failed) to the receipt
+     * created for that message id.
+     */
+    @Transactional
+    public void applyWhatsAppStatus(String wamid, String status, Instant at, String error) {
+        if (wamid == null || wamid.isBlank() || status == null) {
+            return;
         }
+        receiptRepository.findByWhatsappMessageId(wamid).ifPresent(receipt -> {
+            String current = receipt.getWhatsappStatus();
+            switch (status.toLowerCase(Locale.ROOT)) {
+                case "sent" -> {
+                    if (current == null) receipt.setWhatsappStatus("SENT");
+                }
+                case "delivered" -> {
+                    if (!"READ".equals(current)) receipt.setWhatsappStatus("DELIVERED");
+                    if (receipt.getWhatsappDeliveredAt() == null) receipt.setWhatsappDeliveredAt(at);
+                }
+                case "read" -> {
+                    receipt.setWhatsappStatus("READ");
+                    if (receipt.getWhatsappDeliveredAt() == null) receipt.setWhatsappDeliveredAt(at);
+                    receipt.setWhatsappReadAt(at);
+                }
+                case "failed" -> {
+                    receipt.setWhatsappStatus("FAILED");
+                    receipt.setDeliveryError(error == null || error.isBlank()
+                            ? "WhatsApp: delivery failed"
+                            : "WhatsApp: " + error);
+                }
+                default -> { return; }
+            }
+            receiptRepository.save(receipt);
+        });
     }
 
     private void sendEmailBroadcast(PropertyBroadcast broadcast, RentTenant tenant) {

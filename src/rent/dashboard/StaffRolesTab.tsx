@@ -65,9 +65,14 @@ function PermissionPicker({
   }
 
   return (
-    <div style={{ display: 'grid', gap: 20 }}>
+    <div style={{ display: 'grid', gap: 12 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-        <Label style={{ fontSize: 13, fontWeight: 600 }}>What they can see</Label>
+        <Label style={{ fontSize: 13, fontWeight: 600 }}>
+          What they can see
+          <span style={{ marginLeft: 8, fontWeight: 500, color: 'var(--muted-foreground)' }}>
+            {selected.size}/{GRANTABLE_RENT_PERMISSIONS.length}
+          </span>
+        </Label>
         <div style={{ display: 'flex', gap: 12 }}>
           <button type="button" style={{ fontSize: 12, fontWeight: 600, color: 'var(--primary)', background: 'none', border: 'none', cursor: 'pointer', padding: 0 }} onClick={onSelectAll}>
             Select all
@@ -78,55 +83,51 @@ function PermissionPicker({
         </div>
       </div>
 
-      {Object.entries(PERMISSION_GROUPS).map(([group, perms]) => (
-        <div
-          key={group}
-          style={{
-            display: 'grid',
-            gap: 10,
-            padding: '14px 14px 12px',
-            borderRadius: 12,
-            border: '1px solid var(--border)',
-            background: 'color-mix(in oklab, var(--muted) 28%, transparent)',
-          }}
-        >
-          <p style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', color: 'var(--muted-foreground)', margin: 0 }}>
-            {group}
-          </p>
-          <div style={{ display: 'grid', gap: 8 }}>
-            {perms.map((perm) => {
-              const checked = selected.has(perm)
-              return (
-                <label
-                  key={perm}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 12,
-                    cursor: 'pointer',
-                    padding: '12px 14px',
-                    borderRadius: 10,
-                    fontSize: 14,
-                    background: checked ? 'color-mix(in oklab, var(--primary) 12%, var(--card))' : 'var(--card)',
-                    border: `1px solid ${checked ? 'var(--primary)' : 'var(--border)'}`,
-                    transition: 'all 0.12s',
-                  }}
-                >
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    onChange={() => toggle(perm)}
-                    style={{ accentColor: 'var(--primary)', width: 16, height: 16, flexShrink: 0 }}
-                  />
-                  <span style={{ fontWeight: checked ? 600 : 500 }}>
-                    {RENT_PERMISSION_META[perm].label}
-                  </span>
-                </label>
-              )
-            })}
+      <div style={{ border: '1px solid var(--border)', borderRadius: 10, overflow: 'hidden', background: 'var(--card)' }}>
+        {Object.entries(PERMISSION_GROUPS).map(([group, perms], i) => (
+          <div
+            key={group}
+            style={{ padding: '10px 12px 12px', borderTop: i === 0 ? 'none' : '1px solid var(--border)' }}
+          >
+            <p style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', color: 'var(--muted-foreground)', margin: '0 0 8px' }}>
+              {group}
+            </p>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 6 }}>
+              {perms.map((perm) => {
+                const checked = selected.has(perm)
+                return (
+                  <label
+                    key={perm}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 8,
+                      cursor: 'pointer',
+                      padding: '6px 10px',
+                      borderRadius: 8,
+                      fontSize: 13,
+                      minWidth: 0,
+                      background: checked ? 'color-mix(in oklab, var(--primary) 12%, var(--card))' : 'transparent',
+                      border: `1px solid ${checked ? 'var(--primary)' : 'var(--border)'}`,
+                      transition: 'all 0.12s',
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggle(perm)}
+                      style={{ accentColor: 'var(--primary)', width: 14, height: 14, flexShrink: 0 }}
+                    />
+                    <span style={{ fontWeight: checked ? 600 : 500, lineHeight: 1.25 }}>
+                      {RENT_PERMISSION_META[perm].label}
+                    </span>
+                  </label>
+                )
+              })}
+            </div>
           </div>
-        </div>
-      ))}
+        ))}
+      </div>
     </div>
   )
 }
@@ -470,15 +471,15 @@ export function StaffRolesTab({
 
       {/* Invite sheet — mirrors Admin Accounts */}
       <Sheet open={inviteOpen} onOpenChange={(open) => { setInviteOpen(open); if (!open) { setInviteError(null); setInviteResult(null) } }}>
-        <SheetContent className="w-full sm:max-w-lg flex flex-col gap-0 p-0 overflow-hidden max-h-[min(92dvh,820px)]">
-          <SheetHeader className="border-b px-6 py-5 pr-12 shrink-0">
+        <SheetContent className="w-full sm:max-w-xl flex flex-col gap-0 p-0 overflow-hidden">
+          <SheetHeader className="border-b px-6 py-4 pr-12 shrink-0">
             <SheetTitle>Invite Staff</SheetTitle>
-            <SheetDescription className="mt-1.5 leading-relaxed">
-              Choose what sections they can access. They&apos;ll get an email to verify and set their password — same as Admin Accounts.
+            <SheetDescription className="mt-1 leading-snug">
+              Choose what sections they can access. They&apos;ll get an email to verify and set their password.
             </SheetDescription>
           </SheetHeader>
 
-          <div className="flex-1 overflow-y-auto px-6 py-5" style={{ display: 'grid', gap: 20 }}>
+          <div className="flex-1 min-h-0 overflow-y-auto px-6 py-5" style={{ display: 'grid', gap: 16, alignContent: 'start' }}>
             {inviteResult ? (
               <div
                 style={{
@@ -492,8 +493,7 @@ export function StaffRolesTab({
               >
                 <p style={{ margin: 0, fontSize: 14, fontWeight: 700 }}>Invite email sent</p>
                 <p style={{ margin: 0, fontSize: 13, color: 'var(--muted-foreground)', lineHeight: 1.5 }}>
-                  <strong>{inviteResult.email}</strong> will set their password from the email link
-                  (same flow as Admin Accounts).
+                  <strong>{inviteResult.email}</strong> will set their password from the email link.
                 </p>
                 <Button className="mt-1 justify-self-start" onClick={() => setInviteOpen(false)}>
                   Done
@@ -501,24 +501,26 @@ export function StaffRolesTab({
               </div>
             ) : (
               <>
-                <div style={{ display: 'grid', gap: 8 }}>
-                  <Label>Email *</Label>
-                  <Input
-                    type="email"
-                    value={inviteEmail}
-                    onChange={(e) => setInviteEmail(e.target.value)}
-                    placeholder="staff@example.com"
-                    disabled={inviting}
-                  />
-                </div>
-                <div style={{ display: 'grid', gap: 8 }}>
-                  <Label>Display name *</Label>
-                  <Input
-                    value={inviteName}
-                    onChange={(e) => setInviteName(e.target.value)}
-                    placeholder="Sarah Nambi"
-                    disabled={inviting}
-                  />
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
+                  <div style={{ display: 'grid', gap: 6 }}>
+                    <Label>Email *</Label>
+                    <Input
+                      type="email"
+                      value={inviteEmail}
+                      onChange={(e) => setInviteEmail(e.target.value)}
+                      placeholder="staff@example.com"
+                      disabled={inviting}
+                    />
+                  </div>
+                  <div style={{ display: 'grid', gap: 6 }}>
+                    <Label>Display name *</Label>
+                    <Input
+                      value={inviteName}
+                      onChange={(e) => setInviteName(e.target.value)}
+                      placeholder="Sarah Nambi"
+                      disabled={inviting}
+                    />
+                  </div>
                 </div>
 
                 <PermissionPicker
@@ -551,15 +553,15 @@ export function StaffRolesTab({
 
       {/* Edit permissions sheet */}
       <Sheet open={Boolean(editTarget)} onOpenChange={(open) => !open && setEditTarget(null)}>
-        <SheetContent className="w-full sm:max-w-lg flex flex-col gap-0 p-0 overflow-hidden max-h-[min(92dvh,820px)]">
-          <SheetHeader className="border-b px-6 py-5 pr-12 shrink-0">
+        <SheetContent className="w-full sm:max-w-xl flex flex-col gap-0 p-0 overflow-hidden">
+          <SheetHeader className="border-b px-6 py-4 pr-12 shrink-0">
             <SheetTitle>Edit Permissions</SheetTitle>
-            <SheetDescription className="mt-1.5">
+            <SheetDescription className="mt-1">
               {editTarget?.accountName} · {editTarget?.accountEmail}
             </SheetDescription>
           </SheetHeader>
 
-          <div className="flex-1 overflow-y-auto px-6 py-5">
+          <div className="flex-1 min-h-0 overflow-y-auto px-6 py-5">
             <PermissionPicker
               selected={editPerms}
               onChange={setEditPerms}
