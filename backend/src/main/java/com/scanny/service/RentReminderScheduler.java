@@ -8,6 +8,7 @@ import com.scanny.entity.RentUnit;
 import com.scanny.model.enums.RentChargeStatus;
 import com.scanny.repository.RentChargeRepository;
 import com.scanny.repository.RentNotificationRepository;
+import com.scanny.rent.notification.NotificationSendResult;
 import com.scanny.rent.notification.NotificationSender;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -85,21 +86,42 @@ public class RentReminderScheduler {
         LocalDate today = LocalDate.now(KAMPALA);
         log.info("[Rent] Running daily reminder jobs for {} (Africa/Kampala)", today);
 
+        int retried         = retryUnsentNotifications();
+        int leaseRetried    = leaseReminderService.retryUnsent();
         int overdueMarked   = markOverdueCharges(today);
         int upcomingsCreated = createUpcomingReminders(today);
         int chasersCreated   = createOverdueChasers(today);
         int leaseReminders   = leaseReminderService.queueLeaseEndReminders(today);
 
-        log.info("[Rent] Daily jobs done — overdueMarked={}, upcomingNotifications={}, overdueChasers={}, leaseEndReminders={}",
-                overdueMarked, upcomingsCreated, chasersCreated, leaseReminders);
+        log.info("[Rent] Daily jobs done — retried={}, leaseRetried={}, overdueMarked={}, upcomingNotifications={}, overdueChasers={}, leaseEndReminders={}",
+                retried, leaseRetried, overdueMarked, upcomingsCreated, chasersCreated, leaseReminders);
+    }
+
+    /**
+     * Re-attempts delivery for rows that never got {@code sentAt} (FAILED / PENDING).
+     */
+    private int retryUnsentNotifications() {
+        List<RentNotification> unsent = notificationRepository.findUnsent();
+        int sent = 0;
+        for (RentNotification notif : unsent) {
+            if (dispatch(notif)) {
+                sent++;
+            }
+        }
+        if (!unsent.isEmpty()) {
+            log.debug("[Rent] Retried {} unsent notification(s), {} succeeded", unsent.size(), sent);
+        }
+        return sent;
     }
 
     // ── Job 1: Mark overdue ───────────────────────────────────────────────────
 
     /**
      * Finds every UNPAID or PARTIAL charge whose
-     * {@code dueDate + unit.gracePeriodDays} is before today and flips its
-     * status to OVERDUE. Idempotent — charges already OVERDUE are untouched.
+     * {@code dueDate + grace} is before today and flips its status to OVERDUE.
+     * Grace uses the unit's {@code gracePeriodDays} when &gt; 0, otherwise the
+     * property's. When a RENT charge flips overdue, a linked LATE_FEE charge is
+     * created once if the property has late fees configured.
      *
      * @return number of charges updated
      */
@@ -109,9 +131,11 @@ public class RentReminderScheduler {
 
         int count = 0;
         for (RentCharge charge : candidates) {
-            // Honour per-unit grace period: charge becomes OVERDUE only after
-            // dueDate + gracePeriodDays has passed.
-            int grace = charge.getUnit().getGracePeriodDays();
+            RentUnit unit = charge.getUnit();
+            RentProperty property = unit.getProperty();
+            int grace = unit.getGracePeriodDays() > 0
+                    ? unit.getGracePeriodDays()
+                    : property.getGracePeriodDays();
             LocalDate effectiveOverdueDate = charge.getDueDate().plusDays(grace);
             if (!effectiveOverdueDate.isBefore(today)) {
                 continue; // still within grace window
@@ -120,10 +144,49 @@ public class RentReminderScheduler {
             charge.setStatus(RentChargeStatus.OVERDUE);
             charge.setUpdatedAt(Instant.now());
             chargeRepository.save(charge);
+            maybeCreateLateFeeCharge(charge, property);
             count++;
         }
         log.debug("[Rent] Marked {} charges as OVERDUE (after grace)", count);
         return count;
+    }
+
+    /**
+     * Creates a separate LATE_FEE charge for a newly overdue RENT charge when
+     * the property has late fees configured. Idempotent via deterministic
+     * period label {@code {period}-LATE_FEE-{chargeId}}.
+     */
+    private void maybeCreateLateFeeCharge(RentCharge rentCharge, RentProperty property) {
+        if (!"RENT".equalsIgnoreCase(rentCharge.getChargeType())) {
+            return;
+        }
+        long fee = property.computeLateFee(rentCharge.getAmount());
+        if (fee <= 0) {
+            return;
+        }
+        String latePeriod = rentCharge.getPeriodLabel() + "-LATE_FEE-" + rentCharge.getId();
+        if (chargeRepository.existsByTenant_IdAndPeriodLabel(
+                rentCharge.getTenant().getId(), latePeriod)) {
+            return;
+        }
+
+        RentCharge lateFee = new RentCharge();
+        lateFee.setTenant(rentCharge.getTenant());
+        lateFee.setUnit(rentCharge.getUnit());
+        lateFee.setAmount(fee);
+        lateFee.setCurrency(rentCharge.getCurrency());
+        lateFee.setPeriodLabel(latePeriod);
+        lateFee.setDueDate(rentCharge.getDueDate());
+        lateFee.setPeriodStart(rentCharge.getPeriodStart());
+        lateFee.setStatus(RentChargeStatus.UNPAID);
+        lateFee.setChargeType("LATE_FEE");
+        lateFee.setLabel("Late fee — " + rentCharge.getPeriodLabel());
+        lateFee.setLease(rentCharge.getLease());
+        lateFee.setCreatedAt(Instant.now());
+        lateFee.setCreatedBy("scheduler");
+        chargeRepository.save(lateFee);
+        log.info("[Rent] Late fee {} created for charge {} (period {})",
+                fee, rentCharge.getId(), rentCharge.getPeriodLabel());
     }
 
     // ── Job 2: Upcoming reminders ─────────────────────────────────────────────
@@ -237,10 +300,9 @@ public class RentReminderScheduler {
 
     /**
      * Persists a notification row and immediately invokes the
-     * {@link NotificationSender} (log-only by default).  The sender is called
-     * so the content is captured in logs, but {@code sentAt} is only set if
-     * the sender reports success — for {@link com.scanny.rent.notification.LogOnlyNotificationSender}
-     * this is always the case.
+     * {@link NotificationSender}. {@code sentAt} is only set when the sender
+     * reports {@link NotificationSendResult#isSent()}; failures leave the row
+     * eligible for {@link #retryUnsentNotifications()}.
      */
     private void saveNotification(RentCharge charge, String eventType,
                                   String recipient, String body) {
@@ -252,13 +314,29 @@ public class RentReminderScheduler {
         notif.setRecipient(recipient);
         notif.setBody(body);
         notif.setCreatedAt(Instant.now());
+        notif.setDeliveryStatus("PENDING");
         notificationRepository.save(notif);
+        dispatch(notif);
+    }
 
-        // Log-only dispatch — does not actually send anything
-        notificationSender.send("WHATSAPP", recipient, "", body,
+    private boolean dispatch(RentNotification notif) {
+        NotificationSendResult result = notificationSender.send(
+                notif.getChannel(),
+                notif.getRecipient(),
+                "",
+                notif.getBody(),
                 "RENT_NOTIF:" + notif.getId());
-        notif.setSentAt(Instant.now());
+        if (result.isSent() || result.status() == NotificationSendResult.Status.SKIPPED) {
+            notif.setSentAt(Instant.now());
+            notif.setDeliveryStatus(result.status().name());
+            notif.setLastError(result.errorMessage());
+            notificationRepository.save(notif);
+            return result.isSent();
+        }
+        notif.setDeliveryStatus("FAILED");
+        notif.setLastError(result.errorMessage());
         notificationRepository.save(notif);
+        return false;
     }
 
     private String buildPayUrl(RentTenant tenant) {

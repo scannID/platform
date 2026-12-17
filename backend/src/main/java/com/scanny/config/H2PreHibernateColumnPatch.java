@@ -73,7 +73,18 @@ public class H2PreHibernateColumnPatch {
             // CRM overlay (V79): NOT NULL on populated businesses
             ensureColumn(stmt, "businesses", "google_review_url",
                     "VARCHAR(2000) NOT NULL DEFAULT ''");
-            log.info("[H2PreHibernateColumnPatch] Ensured broadcast + order + rent ops + CRM + rent account columns before Hibernate");
+            // Rent P0 (V89): platform fee + notification delivery status on populated tables
+            ensureColumn(stmt, "rent_payments", "platform_fee_amount",
+                    "BIGINT NOT NULL DEFAULT 0");
+            ensureColumn(stmt, "rent_notifications", "delivery_status",
+                    "VARCHAR(16) NOT NULL DEFAULT 'PENDING'");
+            ensureColumn(stmt, "rent_notifications", "last_error", "CLOB");
+            ensureColumn(stmt, "rent_lease_reminders", "delivery_status",
+                    "VARCHAR(16) NOT NULL DEFAULT 'PENDING'");
+            ensureColumn(stmt, "rent_lease_reminders", "last_error", "CLOB");
+            // Late-fee period labels exceed YYYY-MM (e.g. 2026-11-LATE_FEE-123)
+            widenVarchar(stmt, "rent_charges", "period_label", 64);
+            log.info("[H2PreHibernateColumnPatch] Ensured broadcast + order + rent ops + CRM + rent account + V89 columns before Hibernate");
         } catch (Exception e) {
             throw new RuntimeException("Failed to patch H2 NOT NULL columns before Hibernate", e);
         }
@@ -112,5 +123,25 @@ public class H2PreHibernateColumnPatch {
             rs.next();
             return rs.getInt(1) > 0;
         }
+    }
+
+    private static void widenVarchar(Statement stmt, String table, String column, int minLength)
+            throws Exception {
+        if (!tableExists(stmt, table) || !columnExists(stmt, table, column)) {
+            return;
+        }
+        try (ResultSet rs = stmt.executeQuery(
+                "SELECT CHARACTER_MAXIMUM_LENGTH FROM INFORMATION_SCHEMA.COLUMNS WHERE UPPER(TABLE_NAME) = UPPER('"
+                        + table + "') AND UPPER(COLUMN_NAME) = UPPER('" + column + "')")) {
+            if (!rs.next()) {
+                return;
+            }
+            long current = rs.getLong(1);
+            if (!rs.wasNull() && current >= minLength) {
+                return;
+            }
+        }
+        stmt.execute("ALTER TABLE " + table + " ALTER COLUMN " + column + " VARCHAR(" + minLength + ")");
+        log.info("[H2PreHibernateColumnPatch] Widened {}.{} to VARCHAR({})", table, column, minLength);
     }
 }

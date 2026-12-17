@@ -21,9 +21,16 @@ export function UnitRow({
   const { unit, currentCharge } = row
   const tenant = unit.activeTenant
   const isVacant = !tenant
+  const chargeStatus = currentCharge?.status
+  const rowPulse =
+    isVacant ? 'vacant-unit-pulse'
+    : chargeStatus === 'UNPAID' ? 'due-unit-blink border-b border-border'
+    : chargeStatus === 'OVERDUE' ? 'late-unit-blink border-b border-border'
+    : chargeStatus === 'PARTIAL' ? 'partial-unit-blink border-b border-border'
+    : 'border-b border-border'
   
   return (
-    <TableRow className={`${isVacant ? 'vacant-unit-pulse' : 'border-b border-border'} hover:bg-muted/40`}>
+    <TableRow className={`${rowPulse} hover:bg-muted/40`}>
       <TableCell className="pl-5 py-2.5">
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <span className="text-sm font-bold text-foreground">{unit.unitNumber}</span>

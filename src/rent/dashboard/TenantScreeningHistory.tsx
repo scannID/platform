@@ -107,7 +107,7 @@ export function TenantScreeningHistory({
           value={String(result.paidCharges)}
           warn={flagged && result.paidCharges === 0}
         />
-        <SummaryStat label="Overdue" value={String(result.overdueCharges)} warn={result.overdueCharges > 0 || flagged} />
+        <SummaryStat label="Late" value={String(result.overdueCharges)} warn={result.overdueCharges > 0 || flagged} />
         <SummaryStat
           label="Outstanding"
           value={money(result.outstandingAmount, currency)}

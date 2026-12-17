@@ -51,7 +51,7 @@ export function PortfolioList({
               <TableHead className="text-[10px] font-medium tracking-widest text-muted-foreground uppercase">Units</TableHead>
               <TableHead className="text-[10px] font-medium tracking-widest text-muted-foreground uppercase">Occupied</TableHead>
               <TableHead className="text-[10px] font-medium tracking-widest text-muted-foreground uppercase">Collected</TableHead>
-              <TableHead className="text-[10px] font-medium tracking-widest text-muted-foreground uppercase">Overdue</TableHead>
+              <TableHead className="text-[10px] font-medium tracking-widest text-muted-foreground uppercase">Late</TableHead>
               <TableHead className="pr-5 text-[10px] font-medium tracking-widest text-muted-foreground uppercase">Role</TableHead>
             </TableRow>
           </TableHeader>

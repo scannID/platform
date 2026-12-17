@@ -22,6 +22,7 @@ import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -39,6 +40,7 @@ public class RentChargeService {
     private final RentPropertyService propertyService;
     private final AuditService auditService;
     private final ManualGateway manualGateway;
+    private final RentPaymentService paymentService;
 
     public RentChargeService(
             RentChargeRepository chargeRepository,
@@ -47,7 +49,8 @@ public class RentChargeService {
             RentPaymentRepository paymentRepository,
             RentPropertyService propertyService,
             AuditService auditService,
-            ManualGateway manualGateway) {
+            ManualGateway manualGateway,
+            @Lazy RentPaymentService paymentService) {
         this.chargeRepository = chargeRepository;
         this.unitRepository = unitRepository;
         this.tenantRepository = tenantRepository;
@@ -55,6 +58,7 @@ public class RentChargeService {
         this.propertyService = propertyService;
         this.auditService = auditService;
         this.manualGateway = manualGateway;
+        this.paymentService = paymentService;
     }
 
     // ── Generate charges ──────────────────────────────────────────────────────
@@ -334,12 +338,13 @@ public class RentChargeService {
                     "Invalid payment method: " + req.method() + ". Must be CASH, MOMO, BANK, or OTHER");
         }
 
-        // Overpayment guard
+        // Overpayment guard — surplus credit is not stored yet, so reject it.
         long outstanding = charge.getOutstandingAmount();
-        if (req.amount() > outstanding && !req.carryCredit()) {
+        if (req.amount() > outstanding) {
             throw new ApiException(400,
                     "Payment amount (" + req.amount() + ") exceeds outstanding balance ("
-                    + outstanding + "). Set carryCredit=true to accept the surplus as credit.");
+                    + outstanding + "). Credit balances are not supported — "
+                    + "waive or adjust the charge instead of recording a surplus.");
         }
 
         // Use ManualGateway to generate a transaction reference
@@ -356,6 +361,7 @@ public class RentChargeService {
         payment.setCharge(charge);
         payment.setTransactionRef(gatewayResult.transactionRef());
         payment.setAmount(req.amount());
+        payment.setPlatformFeeAmount(0L);
         payment.setCurrency(charge.getCurrency());
         payment.setPaymentMethod(method);
         payment.setStatus(RentPaymentStatus.Completed);
@@ -370,6 +376,9 @@ public class RentChargeService {
 
         // Recompute charge status
         recomputeStatus(charge);
+
+        // Match gateway completion: accounting event, receipt, auto-renew
+        paymentService.afterPaymentCompleted(saved);
 
         auditService.success("RENT_MANUAL_PAYMENT_RECORDED", "rent_payment",
                 String.valueOf(saved.getId()),

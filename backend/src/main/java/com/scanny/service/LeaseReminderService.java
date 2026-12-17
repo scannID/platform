@@ -8,6 +8,7 @@ import com.scanny.entity.RentUnit;
 import com.scanny.model.enums.RentLeaseStatus;
 import com.scanny.repository.RentLeaseReminderRepository;
 import com.scanny.repository.RentLeaseRepository;
+import com.scanny.rent.notification.NotificationSendResult;
 import com.scanny.rent.notification.NotificationSender;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -196,12 +197,42 @@ public class LeaseReminderService {
         row.setRecipient(recipient);
         row.setBody(body);
         row.setCreatedAt(Instant.now());
+        row.setDeliveryStatus("PENDING");
         reminderRepository.save(row);
-
-        notificationSender.send(channel, recipient, "", body, "RENT_LEASE:" + row.getId());
-        row.setSentAt(Instant.now());
-        reminderRepository.save(row);
+        dispatch(row);
         return true;
+    }
+
+    /** Retries lease reminder rows that never got {@code sentAt}. */
+    @Transactional
+    public int retryUnsent() {
+        int sent = 0;
+        for (RentLeaseReminder row : reminderRepository.findUnsent()) {
+            if (dispatch(row)) {
+                sent++;
+            }
+        }
+        return sent;
+    }
+
+    private boolean dispatch(RentLeaseReminder row) {
+        NotificationSendResult result = notificationSender.send(
+                row.getChannel(),
+                row.getRecipient(),
+                "",
+                row.getBody(),
+                "RENT_LEASE:" + row.getId());
+        if (result.isSent() || result.status() == NotificationSendResult.Status.SKIPPED) {
+            row.setSentAt(Instant.now());
+            row.setDeliveryStatus(result.status().name());
+            row.setLastError(result.errorMessage());
+            reminderRepository.save(row);
+            return result.isSent();
+        }
+        row.setDeliveryStatus("FAILED");
+        row.setLastError(result.errorMessage());
+        reminderRepository.save(row);
+        return false;
     }
 
     private String buildLeaseEndBody(RentLease lease, long daysLeft) {

@@ -937,7 +937,7 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
               <AlertTriangle size={22} color="oklch(0.55 0.18 30)" />
               <h1 style={{ margin: 0, fontSize: 22, fontWeight: 800 }}>Urgent Dispatch Queue</h1>
             </div>
-            <p style={{ margin: 0, fontSize: 13, color: 'var(--muted-foreground)' }}>{overdueQueueItems.length} overdue payments requiring attention</p>
+            <p style={{ margin: 0, fontSize: 13, color: 'var(--muted-foreground)' }}>{overdueQueueItems.length} late payments requiring attention</p>
           </div>
           {overdueQueueItems.length === 0 ? (
             <div style={{ padding: '32px 20px', textAlign: 'center', border: '1px solid var(--border)', borderRadius: 12, background: 'var(--card)' }}>
@@ -953,7 +953,7 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
                     <TableHead className="pl-5 text-[10px] font-medium tracking-widest text-muted-foreground uppercase">Tenant</TableHead>
                     <TableHead className="text-[10px] font-medium tracking-widest text-muted-foreground uppercase">Unit</TableHead>
                     <TableHead className="text-[10px] font-medium tracking-widest text-muted-foreground uppercase">Property</TableHead>
-                    <TableHead className="text-[10px] font-medium tracking-widest text-muted-foreground uppercase">Overdue</TableHead>
+                    <TableHead className="text-[10px] font-medium tracking-widest text-muted-foreground uppercase">Late</TableHead>
                     <TableHead className="text-right text-[10px] font-medium tracking-widest text-muted-foreground uppercase">Owed</TableHead>
                     <TableHead className="text-[10px] font-medium tracking-widest text-muted-foreground uppercase">Reminder</TableHead>
                   </TableRow>
@@ -1142,10 +1142,11 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
     const selectedDash = dashboardsToSearch.find((pd) => pd.units.some((r) => r.unit.id === selectedUnitId)) ?? null
     const selectedRow = selectedDash?.units.find((r) => r.unit.id === selectedUnitId) ?? null
 
-    function tileStatus(row: import('./types').UnitDashboardRow): 'paid' | 'partial' | 'late' | 'vacant' | 'ok' {
+    function tileStatus(row: import('./types').UnitDashboardRow): 'paid' | 'partial' | 'late' | 'due' | 'vacant' | 'ok' {
       if (!row.unit.activeTenant) return 'vacant'
       const s = row.currentCharge?.status
-      if (s === 'OVERDUE' || s === 'UNPAID') return 'late'
+      if (s === 'OVERDUE') return 'late'
+      if (s === 'UNPAID') return 'due'
       if (s === 'PARTIAL') return 'partial'
       if (s === 'PAID' || s === 'WAIVED') return 'paid'
       return 'ok'
@@ -1162,7 +1163,10 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
         tagBg: 'rgba(0,0,0,0.35)',
         tagFg: '#fff',
       },
+      // Past due date (after grace) — red
       late:    { bg: 'oklch(0.55 0.18 30)', fg: '#fff', border: 'transparent', tag: 'LATE', tagBg: '#dc2626', tagFg: '#fff' },
+      // Still unpaid but not yet overdue — orange so it doesn't look like LATE
+      due:     { bg: '#ea580c', fg: '#fff', border: 'transparent', tag: 'DUE', tagBg: '#c2410c', tagFg: '#fff' },
       vacant:  { bg: 'var(--muted)', fg: 'var(--muted-foreground)', border: 'var(--border)', tag: 'VACANT', tagBg: 'var(--muted)', tagFg: 'var(--muted-foreground)' },
       ok:      { bg: 'var(--primary)', fg: 'var(--primary-foreground)', border: 'transparent' },
     }
@@ -1228,7 +1232,11 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
               ? `Unit ${row.unit.unitNumber}, vacant — add tenant`
               : status === 'partial'
                 ? `Unit ${row.unit.unitNumber}, partially paid — ${row.unit.activeTenant?.name ?? 'occupied'}`
-                : `Unit ${row.unit.unitNumber}, ${row.unit.activeTenant?.name ?? 'occupied'}`
+                : status === 'late'
+                  ? `Unit ${row.unit.unitNumber}, late — ${row.unit.activeTenant?.name ?? 'occupied'}`
+                  : status === 'due'
+                    ? `Unit ${row.unit.unitNumber}, due — ${row.unit.activeTenant?.name ?? 'occupied'}`
+                    : `Unit ${row.unit.unitNumber}, ${row.unit.activeTenant?.name ?? 'occupied'}`
           }
           onClick={(e) => {
             e.stopPropagation()
@@ -1239,7 +1247,7 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
             }
             setSelectedUnitId(isSelected ? null : row.unit.id)
           }}
-          className={`matrix-unit-tile${isVacant ? ' vacant-unit-pulse' : ''}${status === 'partial' ? ' matrix-unit-partial' : ''}`}
+          className={`matrix-unit-tile${isVacant ? ' vacant-unit-pulse' : ''}${status === 'due' ? ' due-unit-blink' : ''}${status === 'late' ? ' late-unit-blink' : ''}${status === 'partial' ? ' matrix-unit-partial partial-unit-blink' : ''}`}
           style={{
             padding: '8px 12px', borderRadius: 8, minWidth: wide ? 96 : 80,
             background: isSelected ? 'var(--sidebar-primary)' : ts.bg,
@@ -1652,7 +1660,7 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
               <MiniSparkline values={rentBookSeries.map((p) => p.arrears)} color="#f07848" />
             </div>
             <div style={{ marginTop: 4 }}>
-              <StatRow label="Overdue tenants" value={String(overdueTenantCount)} />
+              <StatRow label="Late tenants" value={String(overdueTenantCount)} />
               <StatRow label="Open unpaid" value={String(unpaidOpenCount)} />
             </div>
           </div>
@@ -1866,7 +1874,7 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
                 </div>
                 {attentionCount > 0 && (
                   <span style={{ fontSize: 10, fontWeight: 700, background: 'oklch(0.55 0.18 30)', color: '#fff', borderRadius: 4, padding: '3px 10px' }}>
-                    {attentionCount} Overdue
+                    {attentionCount} Late
                   </span>
                 )}
               </div>
@@ -1881,10 +1889,12 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
                         <p style={{ margin: 0, fontSize: 14, fontWeight: 700, flex: 1 }}>
                           {row.unit.activeTenant?.name} owes {money(row.currentCharge!.outstandingAmount, row.propCur)}
                         </p>
-                        <span style={{ fontSize: 10, fontWeight: 700, background: '#dc2626', color: '#fff', borderRadius: 4, padding: '2px 7px', flexShrink: 0 }}>OVERDUE</span>
+                        <span style={{ fontSize: 10, fontWeight: 700, background: '#dc2626', color: '#fff', borderRadius: 4, padding: '2px 7px', flexShrink: 0 }}>
+                          {row.currentCharge?.status === 'OVERDUE' ? 'LATE' : 'DUE'}
+                        </span>
                       </div>
                       <p style={{ margin: '0 0 12px', fontSize: 12, color: 'var(--muted-foreground)', paddingLeft: 16 }}>
-                        Unit {row.unit.unitNumber} ({row.propName}) · Rent overdue {row.currentCharge?.dueDate ? `${daysUntil(row.currentCharge.dueDate) != null ? Math.abs(daysUntil(row.currentCharge.dueDate)!) : ''} days` : ''}
+                        Unit {row.unit.unitNumber} ({row.propName}) · Rent {row.currentCharge?.status === 'OVERDUE' ? 'late' : 'due'} {row.currentCharge?.dueDate ? `${daysUntil(row.currentCharge.dueDate) != null ? Math.abs(daysUntil(row.currentCharge.dueDate)!) : ''} days` : ''}
                       </p>
                       <div style={{ paddingLeft: 16 }}>
                         <DispatchCell
@@ -1899,7 +1909,7 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
               )}
               {overdueItems.length > 4 && (
                 <div style={{ padding: '10px 16px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span style={{ fontSize: 11, color: 'var(--muted-foreground)' }}>{overdueItems.length} overdue</span>
+                  <span style={{ fontSize: 11, color: 'var(--muted-foreground)' }}>{overdueItems.length} late</span>
                   <button type="button" onClick={() => setViewAllDispatch(true)} style={{ ...btnSecondaryStyle, fontSize: 11, padding: '4px 12px' }}>View All →</button>
                 </div>
               )}
@@ -2221,7 +2231,7 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
               ) : tenantPg.pageItems.map(({ unit, currentCharge, propertyName, currency: cur }) => {
                 const t = unit.activeTenant!
                 const sc = currentCharge?.status ?? null
-                const col = sc === 'PAID' ? '#059669' : sc === 'OVERDUE' ? '#dc2626' : sc === 'PARTIAL' ? '#d97706' : sc === 'UNPAID' ? '#2563eb' : '#6b7280'
+                const col = sc === 'PAID' ? '#059669' : sc === 'OVERDUE' ? '#dc2626' : sc === 'PARTIAL' ? '#d97706' : sc === 'UNPAID' ? '#ea580c' : '#6b7280'
                 return (
                   <TableRow key={unit.id} className="border-b border-border hover:bg-muted/40">
                     <TableCell className="pl-5 py-2.5">
@@ -2233,7 +2243,7 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
                     <TableCell className="text-sm text-foreground">{t.phone || <span className="text-muted-foreground">—</span>}</TableCell>
                     <TableCell className="text-sm font-medium font-mono text-foreground">{money(unit.monthlyAmount, cur)}</TableCell>
                     <TableCell>
-                      {sc ? <span style={{ fontSize: 11, fontWeight: 700, color: col, background: `${col}18`, border: `1px solid ${col}33`, borderRadius: 5, padding: '2px 7px' }}>{sc === 'PAID' ? '✓ Paid' : sc === 'OVERDUE' ? '! Overdue' : sc === 'PARTIAL' ? '~ Partial' : sc === 'UNPAID' ? 'Unpaid' : sc}</span> : <span className="text-xs text-muted-foreground">—</span>}
+                      {sc ? <span style={{ fontSize: 11, fontWeight: 700, color: col, background: `${col}18`, border: `1px solid ${col}33`, borderRadius: 5, padding: '2px 7px' }}>{sc === 'PAID' ? '✓ Paid' : sc === 'OVERDUE' ? '! Late' : sc === 'PARTIAL' ? '~ Partial' : sc === 'UNPAID' ? 'Due' : sc}</span> : <span className="text-xs text-muted-foreground">—</span>}
                     </TableCell>
                     <TableCell className="pr-5 text-sm text-foreground">
                       {t.leaseEnd ? new Date(t.leaseEnd).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' }) : <span className="text-muted-foreground">Open-ended</span>}
@@ -2284,8 +2294,8 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
           {[
             { label: 'Collected', value: money(collected, cur), color: 'var(--primary)' },
             { label: 'Paid', value: String(paid), color: '#059669' },
-            { label: 'Overdue', value: String(overdue), color: '#dc2626' },
-            { label: 'Unpaid', value: String(unpaid), color: '#d97706' },
+            { label: 'Late', value: String(overdue), color: '#dc2626' },
+            { label: 'Due', value: String(unpaid), color: '#ea580c' },
             { label: 'Partial', value: String(partial), color: '#d97706' },
           ].map((s) => (
             <div key={s.label} className="rounded-xl border border-border bg-card" style={{ padding: '10px 14px' }}>
@@ -2324,15 +2334,15 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
                   : amt
                 const balance = currentCharge ? currentCharge.outstandingAmount : 0
                 const sc = currentCharge?.status ?? 'PAID'
-                const col = sc === 'PAID' || sc === 'WAIVED' ? '#059669' : sc === 'OVERDUE' ? '#dc2626' : sc === 'PARTIAL' ? '#d97706' : sc === 'UNPAID' ? '#2563eb' : '#059669'
+                const col = sc === 'PAID' || sc === 'WAIVED' ? '#059669' : sc === 'OVERDUE' ? '#dc2626' : sc === 'PARTIAL' ? '#d97706' : sc === 'UNPAID' ? '#ea580c' : '#059669'
                 const statusLabel =
                   sc === 'PAID' || sc === 'WAIVED' ? '✓ Paid'
-                    : sc === 'OVERDUE' ? '! Overdue'
+                    : sc === 'OVERDUE' ? '! Late'
                       : sc === 'PARTIAL' ? '~ Partial'
-                        : sc === 'UNPAID' ? 'Unpaid'
+                        : sc === 'UNPAID' ? 'Due'
                           : '✓ Paid'
                 return (
-                  <TableRow key={unit.id} className="border-b border-border hover:bg-muted/40">
+                  <TableRow key={unit.id} className={`${sc === 'UNPAID' ? 'due-unit-blink ' : sc === 'OVERDUE' ? 'late-unit-blink ' : sc === 'PARTIAL' ? 'partial-unit-blink ' : ''}border-b border-border hover:bg-muted/40`}>
                     <TableCell className="pl-5 py-2.5 text-sm font-medium text-foreground">{unit.activeTenant!.name}</TableCell>
                     <TableCell className="text-sm text-foreground">{unit.unitNumber}</TableCell>
                     <TableCell className="text-sm text-foreground">{propertyName}</TableCell>
@@ -2346,7 +2356,10 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
                       {money(balance, rowCur)}
                     </TableCell>
                     <TableCell>
-                      <span style={{ fontSize: 11, fontWeight: 700, color: col, background: `${col}18`, border: `1px solid ${col}33`, borderRadius: 5, padding: '2px 7px' }}>
+                      <span
+                        className={sc === 'UNPAID' ? 'due-unit-blink' : sc === 'OVERDUE' ? 'late-unit-blink' : sc === 'PARTIAL' ? 'partial-unit-blink' : undefined}
+                        style={{ fontSize: 11, fontWeight: 700, color: col, background: `${col}18`, border: `1px solid ${col}33`, borderRadius: 5, padding: '2px 7px' }}
+                      >
                         {statusLabel}
                       </span>
                     </TableCell>

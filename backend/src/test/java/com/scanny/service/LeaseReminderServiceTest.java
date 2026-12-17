@@ -16,6 +16,7 @@ import com.scanny.entity.RentUnit;
 import com.scanny.model.enums.RentLeaseStatus;
 import com.scanny.repository.RentLeaseReminderRepository;
 import com.scanny.repository.RentLeaseRepository;
+import com.scanny.rent.notification.NotificationSendResult;
 import com.scanny.rent.notification.NotificationSender;
 import java.time.LocalDate;
 import java.util.List;
@@ -37,6 +38,9 @@ class LeaseReminderServiceTest {
         leases = mock(RentLeaseRepository.class);
         reminders = mock(RentLeaseReminderRepository.class);
         sender = mock(NotificationSender.class);
+        when(sender.send(anyString(), anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(NotificationSendResult.sent());
+        when(reminders.save(any())).thenAnswer(inv -> inv.getArgument(0));
         service = new LeaseReminderService(leases, reminders, sender);
         ReflectionTestUtils.setField(service, "customerUrl", "https://koddly.test");
         ReflectionTestUtils.setField(service, "channelsConfig", "SMS,WHATSAPP");

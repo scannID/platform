@@ -151,6 +151,7 @@ public class SecurityConfig {
                 .requestMatchers("/api/auth/staff/**").hasRole("STAFF")
                 .requestMatchers("/api/auth/rent-manager/**").hasRole("RENT_MANAGER")
                 .requestMatchers("/api/properties/*/broadcasts/**").hasRole("RENT_MANAGER")
+                .requestMatchers("/api/rent/properties/**").hasAnyRole("RENT_MANAGER", "ADMIN")
                 // Prefer /api/public/rent/pay/{token}/broadcasts — raw tenantId inbox requires pay-token header.
                 .requestMatchers("/api/tenants/*/broadcasts/**").permitAll()
                 .requestMatchers("/api/businesses/*/operations/branches").hasRole("MERCHANT")

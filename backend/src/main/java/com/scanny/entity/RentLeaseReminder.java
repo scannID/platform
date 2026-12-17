@@ -58,6 +58,13 @@ public class RentLeaseReminder {
     @Column(name = "sent_at")
     private Instant sentAt;
 
+    /** PENDING | SENT | FAILED */
+    @Column(name = "delivery_status", nullable = false, length = 16)
+    private String deliveryStatus = "PENDING";
+
+    @Column(name = "last_error", columnDefinition = "TEXT")
+    private String lastError;
+
     public String getId()                 { return id; }
     public void setId(String id)          { this.id = id; }
 
@@ -81,4 +88,10 @@ public class RentLeaseReminder {
 
     public Instant getSentAt()            { return sentAt; }
     public void setSentAt(Instant t)      { this.sentAt = t; }
+
+    public String getDeliveryStatus()     { return deliveryStatus != null ? deliveryStatus : "PENDING"; }
+    public void setDeliveryStatus(String s) { this.deliveryStatus = s != null ? s : "PENDING"; }
+
+    public String getLastError()          { return lastError; }
+    public void setLastError(String e)    { this.lastError = e; }
 }

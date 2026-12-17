@@ -966,10 +966,9 @@ public final class RentDtos {
      * The manager observed the tenant paying in cash, MoMo transfer, or bank
      * deposit, and is logging it here.
      *
-     * <p>Overpayment is rejected unless {@code carryCredit = true}, in which
-     * case the excess is recorded as a completed payment that exceeds the
-     * charge amount — the charge is marked PAID and the surplus is visible
-     * in {@code paidAmount > amount}.
+     * <p>Overpayment is always rejected — credit balances are not stored.
+     * Correct mistaken charges via waive/adjust instead. {@code carryCredit}
+     * is ignored and kept only for API compatibility.
      */
     public record RecordManualPaymentRequest(
             @Min(1) long amount,

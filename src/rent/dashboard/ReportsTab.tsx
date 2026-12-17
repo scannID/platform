@@ -69,7 +69,7 @@ export function ReportsTab({ properties }: { properties: PropertyOption[] }) {
     ? [
         { label: 'Occupancy', value: `${report.occupancyPct.toFixed(1)}%`, sub: `${report.occupiedUnits}/${report.totalUnits} units`, color: 'var(--primary)' },
         { label: 'Collected (month)', value: money(report.collectedThisMonth, cur), sub: `${report.activeLeases} active leases`, color: '#059669' },
-        { label: 'Overdue', value: money(report.overdueAmount, cur), sub: `${report.overdueCount} overdue · ${report.unpaidCount} open`, color: '#dc2626' },
+        { label: 'Late', value: money(report.overdueAmount, cur), sub: `${report.overdueCount} late · ${report.unpaidCount} open`, color: '#dc2626' },
         { label: 'Vacant', value: String(report.vacantUnits), sub: `${report.propertyCount} ${report.propertyCount === 1 ? 'property' : 'properties'}`, color: '#d97706' },
       ]
     : []
@@ -116,7 +116,7 @@ export function ReportsTab({ properties }: { properties: PropertyOption[] }) {
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 14, alignItems: 'start' }}>
             {/* Aging buckets */}
             <div className="rounded-xl border border-border bg-card" style={{ padding: '16px 18px' }}>
-              <p style={{ margin: 0, fontSize: 13, fontWeight: 700 }}>Overdue aging</p>
+              <p style={{ margin: 0, fontSize: 13, fontWeight: 700 }}>Late aging</p>
               <p style={{ margin: '2px 0 14px', fontSize: 12, color: 'var(--muted-foreground)' }}>Outstanding overdue balance by days past due</p>
               {agingTotal === 0 ? (
                 <p style={{ margin: 0, fontSize: 13, color: 'var(--muted-foreground)' }}>Nothing overdue — nice.</p>

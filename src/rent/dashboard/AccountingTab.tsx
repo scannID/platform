@@ -149,7 +149,7 @@ export function AccountingTab({
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
             {[
               { label: 'Rent collected', value: money(summary.rentCollected, currency), hint: `${summary.paymentCount} payments` },
-              { label: 'Outstanding', value: money(summary.outstanding, currency), hint: `Overdue ${money(summary.overdueOutstanding, currency)}` },
+              { label: 'Outstanding', value: money(summary.outstanding, currency), hint: `Late ${money(summary.overdueOutstanding, currency)}` },
               { label: 'Deposits held', value: money(summary.depositsHeld, currency), hint: `Refunded ${money(summary.depositsRefunded, currency)}` },
               { label: 'Expenses', value: money(summary.expenses, currency), hint: `${summary.expenseCount} logged` },
               { label: 'Net cash', value: money(summary.netCash, currency), hint: 'Collected − expenses' },

@@ -27,7 +27,7 @@ function dueText(iso: string | null): string {
 const ORANGE = '#e86a17'
 
 const KIND_STYLE: Record<PayablePeriod['status'], { label: string; color: string }> = {
-  OVERDUE: { label: 'Overdue', color: 'var(--rp-red)' },
+  OVERDUE: { label: 'Late', color: 'var(--rp-red)' },
   PARTIAL: { label: 'Part paid', color: 'var(--rp-amber)' },
   UNPAID: { label: 'Due now', color: 'var(--rp-blue)' },
   UPCOMING: { label: 'Pay ahead', color: 'var(--rp-green)' },

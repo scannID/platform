@@ -433,7 +433,7 @@ export function PropertyView({ propertyId, role, onBack, onDataChanged, initialT
               { label: 'Occupied',  value: String(d.occupiedUnits) },
               { label: 'Paid',      value: String(d.paidThisPeriod),    color: 'var(--primary)' },
               { label: 'Unpaid',    value: String(d.unpaidThisPeriod) },
-              { label: 'Overdue',   value: String(d.overdueCount),      color: d.overdueCount > 0 ? 'var(--destructive)' : undefined },
+              { label: 'Late',   value: String(d.overdueCount),      color: d.overdueCount > 0 ? 'var(--destructive)' : undefined },
               { label: 'Collected', value: money(d.totalCollectedThisPeriod, currency), color: 'var(--primary)' },
             ].map((s, i) => (
               <div key={s.label} style={{ padding: '14px 16px', borderRight: i < 5 ? '1px solid var(--border)' : undefined }}>

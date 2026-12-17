@@ -28,6 +28,9 @@ import org.springframework.transaction.annotation.Transactional;
  * H2-only: gives the bulk-seeded tenants (Qtyiema, Lakeview, ...) a paid rent history so the
  * tenant calendar shows green ticks on every day they have lived in the unit.
  *
+ * <p>Due dates always use the move-in anniversary day (same rule as real leases), never a
+ * hardcoded day-of-month.
+ *
  * <p>The bulk seed only creates the current cycle's charge, so earlier months had no paid
  * charge and therefore no covered days. For each active tenant of a {@code RP-BULK-PROP-*}
  * property this adds one PAID rent charge (+ completed payment) per month from move-in up to
@@ -40,7 +43,6 @@ public class DevRentBulkHistoryBackfillRunner implements ApplicationRunner {
 
     private static final Logger log = LoggerFactory.getLogger(DevRentBulkHistoryBackfillRunner.class);
     private static final String PROPERTY_PREFIX = "RP-BULK-PROP-";
-    private static final int DUE_DAY = 5;
     private static final int MAX_HISTORY_MONTHS = 24;
     private static final ZoneId KAMPALA = ZoneId.of("Africa/Kampala");
 
@@ -75,23 +77,23 @@ public class DevRentBulkHistoryBackfillRunner implements ApplicationRunner {
                 continue;
             }
 
+            int dueDay = anniversaryDay(tenant);
+
             List<RentCharge> existing = chargeRepository.findByTenant_IdOrderByDueDateDesc(tenant.getId()).stream()
                     .filter(c -> "RENT".equals(c.getChargeType()))
                     .toList();
             YearMonth boundary;
             if (existing.isEmpty()) {
-                // No charges at all (older seed): paid history through the last due date that has passed.
                 YearMonth now = YearMonth.now(KAMPALA);
-                boundary = now.atDay(Math.min(DUE_DAY, now.lengthOfMonth())).isAfter(LocalDate.now(KAMPALA))
-                        ? now
-                        : now.plusMonths(1);
+                LocalDate thisDue = now.atDay(Math.min(dueDay, now.lengthOfMonth()));
+                boundary = thisDue.isAfter(LocalDate.now(KAMPALA)) ? now : now.plusMonths(1);
             } else {
                 LocalDate earliest = existing.get(existing.size() - 1).getDueDate();
                 boundary = YearMonth.from(earliest);
             }
 
-            // First cycle ends the month after move-in; never go back more than MAX_HISTORY_MONTHS.
-            YearMonth first = YearMonth.from(tenant.getMoveInDate()).plusMonths(1);
+            // First cycle ends one month after move-in (same day); never go back more than MAX_HISTORY_MONTHS.
+            YearMonth first = YearMonth.from(tenant.getMoveInDate().plusMonths(1));
             YearMonth floor = boundary.minusMonths(MAX_HISTORY_MONTHS);
             if (first.isBefore(floor)) {
                 first = floor;
@@ -104,7 +106,7 @@ public class DevRentBulkHistoryBackfillRunner implements ApplicationRunner {
                 if (chargeRepository.findByTenant_IdAndPeriodLabel(tenant.getId(), label).isPresent()) {
                     continue;
                 }
-                LocalDate due = ym.atDay(Math.min(DUE_DAY, ym.lengthOfMonth()));
+                LocalDate due = ym.atDay(Math.min(dueDay, ym.lengthOfMonth()));
 
                 RentCharge charge = new RentCharge();
                 charge.setTenant(tenant);
@@ -149,6 +151,15 @@ public class DevRentBulkHistoryBackfillRunner implements ApplicationRunner {
             log.info("[DevRentBulkHistory] Added {} paid rent months for {} bulk-seeded tenants in {}ms",
                     charges, tenants, System.currentTimeMillis() - started);
         }
+    }
+
+    /** Prefer unit due-day (synced from move-in); fall back to move-in day. */
+    private static int anniversaryDay(RentTenant tenant) {
+        int fromUnit = tenant.getUnit().getDueDayOfMonth();
+        if (fromUnit >= 1 && fromUnit <= 28) {
+            return fromUnit;
+        }
+        return Math.min(28, Math.max(1, tenant.getMoveInDate().getDayOfMonth()));
     }
 
     private void flush(List<RentCharge> charges, List<RentPayment> payments) {

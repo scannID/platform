@@ -198,7 +198,8 @@ export function UnitSheet({
                   </p>
                 )}
                 <p style={{ margin: '6px 0 0', fontSize: 12, color: 'var(--muted-foreground)' }}>
-                  Due {currentCharge.dueDate.slice(0, 10)} · {periodDisplay(currentCharge.periodLabel)}
+                  {currentCharge.status === 'OVERDUE' ? 'Late since' : 'Due'}{' '}
+                  {currentCharge.dueDate.slice(0, 10)} · {periodDisplay(currentCharge.periodLabel)}
                 </p>
               </div>
             ) : (

@@ -8,6 +8,7 @@ import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+// doNothing used by afterPaymentCompleted stub
 
 import com.scanny.dto.RentDtos;
 import com.scanny.entity.RentAccount;
@@ -48,6 +49,7 @@ class RentChargeServiceTest {
     @Mock private RentPropertyService propertyService;
     @Mock private AuditService auditService;
     @Mock private ManualGateway manualGateway;
+    @Mock private RentPaymentService paymentService;
 
     private RentChargeService chargeService;
 
@@ -60,7 +62,7 @@ class RentChargeServiceTest {
     void setUp() {
         chargeService = new RentChargeService(
                 chargeRepository, unitRepository, tenantRepository, paymentRepository,
-                propertyService, auditService, manualGateway);
+                propertyService, auditService, manualGateway, paymentService);
 
         account = new RentAccount();
         account.setId("RA-TEST-01");
@@ -227,24 +229,35 @@ class RentChargeServiceTest {
     }
 
     @Test
-    void recordManualPayment_acceptsOverpaymentWithCreditFlag() {
+    void recordManualPayment_rejectsOverpaymentEvenWithCreditFlag() {
         RentCharge charge = makeCharge(500_000L, 200_000L); // outstanding = 300_000
         when(propertyService.requireProperty("RP-TEST-01")).thenReturn(property);
         when(chargeRepository.findById(1L)).thenReturn(Optional.of(charge));
-        when(manualGateway.initiate(any())).thenReturn(
-                new RentPaymentGateway.GatewayResult("MAN-REF-001",
-                        RentPaymentGateway.GatewayStatus.COMPLETED, "Manual"));
-        when(paymentRepository.save(any(RentPayment.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(chargeRepository.save(any(RentCharge.class))).thenAnswer(inv -> inv.getArgument(0));
 
         var req = new RentDtos.RecordManualPaymentRequest(
                 400_000L, "CASH", "REF-001", true);
 
-        var result = chargeService.recordManualPayment(account, "RP-TEST-01", 1L, req);
+        assertThatThrownBy(() -> chargeService.recordManualPayment(account, "RP-TEST-01", 1L, req))
+                .isInstanceOf(ApiException.class)
+                .hasMessageContaining("Credit balances are not supported");
+    }
 
-        assertThat(result.amount()).isEqualTo(400_000L);
-        assertThat(result.paymentMethod()).isEqualTo("CASH");
-        // Charge should be PAID since the sum of payments now exceeds the amount
+    @Test
+    void recordManualPayment_invokesCompletionSideEffects() {
+        RentCharge charge = makeCharge(500_000L, 0);
+        when(propertyService.requireProperty("RP-TEST-01")).thenReturn(property);
+        when(chargeRepository.findById(1L)).thenReturn(Optional.of(charge));
+        when(manualGateway.initiate(any())).thenReturn(
+                new RentPaymentGateway.GatewayResult("MAN-REF-002",
+                        RentPaymentGateway.GatewayStatus.COMPLETED, "Manual"));
+        when(paymentRepository.save(any(RentPayment.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(chargeRepository.save(any(RentCharge.class))).thenAnswer(inv -> inv.getArgument(0));
+        doNothing().when(paymentService).afterPaymentCompleted(any());
+
+        var req = new RentDtos.RecordManualPaymentRequest(500_000L, "CASH", "REF-002", false);
+        chargeService.recordManualPayment(account, "RP-TEST-01", 1L, req);
+
+        verify(paymentService).afterPaymentCompleted(any(RentPayment.class));
         assertThat(charge.getStatus()).isEqualTo(RentChargeStatus.PAID);
     }
 

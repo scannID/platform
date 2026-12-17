@@ -213,7 +213,7 @@ export function BroadcastPanel({ propertyId, units }: { propertyId: string; unit
                 disabled={sending}
               >
                 <option value="ALL">All tenants</option>
-                <option value="OVERDUE">Overdue tenants only</option>
+                <option value="OVERDUE">Late tenants only</option>
                 <option value="UNIT_IDS">Specific units</option>
               </select>
             </label>
@@ -447,7 +447,7 @@ export function BroadcastPanel({ propertyId, units }: { propertyId: string; unit
                 <span>·</span>
                 <span>{[b.sendWhatsApp && 'WhatsApp', b.sendEmail && 'Email'].filter(Boolean).join(', ') || 'In-App Only'}</span>
                 <span>·</span>
-                <span>{b.targetAudience === 'ALL' ? 'All tenants' : b.targetAudience === 'OVERDUE' ? 'Overdue tenants' : `${b.targetUnitIds.length} units`}</span>
+                <span>{b.targetAudience === 'ALL' ? 'All tenants' : b.targetAudience === 'OVERDUE' ? 'Late tenants' : `${b.targetUnitIds.length} units`}</span>
               </div>
             </div>
           ))}

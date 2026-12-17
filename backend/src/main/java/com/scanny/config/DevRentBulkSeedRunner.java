@@ -198,7 +198,13 @@ public class DevRentBulkSeedRunner implements ApplicationRunner {
                 unit.setMonthlyAmount(monthly);
                 unit.setDepositAmount(monthly * 2);
                 unit.setQrToken("BULKQRYQ" + String.format("%04d", globalUnitSeq));
-                unit.setDueDayOfMonth(5);
+                // Due day always follows move-in day (1–28). Never invent a different day.
+                int moveInDay = 1 + (globalUnitSeq % 28); // 1..28 so seed covers all anniversary days
+                LocalDate moveIn = today.minusMonths(3 + (globalUnitSeq % 18));
+                int moveInMonthLen = moveIn.lengthOfMonth();
+                moveIn = moveIn.withDayOfMonth(Math.min(moveInDay, moveInMonthLen));
+                int dueDay = Math.min(28, moveIn.getDayOfMonth());
+                unit.setDueDayOfMonth(dueDay);
                 unit.setGracePeriodDays(3);
                 unit.setBedrooms(unitOnFloor <= 10 ? 1 : 2);
                 unit.setBathrooms(1);
@@ -219,13 +225,18 @@ public class DevRentBulkSeedRunner implements ApplicationRunner {
                     tenant.setName(name);
                     tenant.setPhone(String.format("07%08d", 20000000 + globalUnitSeq));
                     tenant.setEmail(tenantEmail(name, globalUnitSeq));
-                    tenant.setMoveInDate(today.minusMonths(3 + (globalUnitSeq % 18)));
+                    tenant.setMoveInDate(moveIn);
                     tenant.setLeaseEnd(today.plusMonths(6 + (globalUnitSeq % 12)));
                     tenant.setActive(true);
                     tenant.setPayToken("BULKPAYQY" + String.format("%04d", globalUnitSeq));
                     tenant.setCreatedAt(Instant.now());
                     tenant.setCreatedBy("bulk-seed");
                     tenantBatch.add(tenant);
+
+                    // Current-cycle due = move-in anniversary in this month (same day number).
+                    LocalDate thisCycleDue = current.atDay(Math.min(dueDay, current.lengthOfMonth()));
+                    LocalDate priorCycleDue = current.minusMonths(1)
+                            .atDay(Math.min(dueDay, current.minusMonths(1).lengthOfMonth()));
 
                     int bucket = globalUnitSeq % 5;
                     RentCharge charge = new RentCharge();
@@ -234,32 +245,39 @@ public class DevRentBulkSeedRunner implements ApplicationRunner {
                     charge.setAmount(monthly);
                     charge.setCurrency("UGX");
                     charge.setPeriodLabel(period);
+                    charge.setPeriodStart(thisCycleDue.minusMonths(1));
                     charge.setChargeType("RENT");
                     charge.setCreatedAt(Instant.now());
                     charge.setCreatedBy("bulk-seed");
 
                     switch (bucket) {
                         case 0 -> {
-                            charge.setDueDate(current.atDay(Math.min(5, current.lengthOfMonth())));
+                            charge.setDueDate(thisCycleDue);
                             charge.setStatus(RentChargeStatus.PAID);
                             chargeBatch.add(charge);
                             paymentBatch.add(fullPayment(charge, monthly, "QYPAID-" + globalUnitSeq));
                             paid++;
                         }
                         case 1 -> {
-                            charge.setDueDate(today.plusDays(3 + (globalUnitSeq % 10)));
+                            // Still due this cycle — unpaid, due date = anniversary (may be future or recent)
+                            charge.setDueDate(thisCycleDue.isBefore(today) ? thisCycleDue.plusMonths(1) : thisCycleDue);
+                            if (!charge.getDueDate().getMonth().equals(current.getMonth())
+                                    || charge.getDueDate().getYear() != current.getYear()) {
+                                charge.setPeriodLabel(YearMonth.from(charge.getDueDate()).toString());
+                                charge.setPeriodStart(charge.getDueDate().minusMonths(1));
+                            }
                             charge.setStatus(RentChargeStatus.UNPAID);
                             chargeBatch.add(charge);
                             due++;
                         }
                         case 2 -> {
-                            charge.setDueDate(today.minusDays(10 + (globalUnitSeq % 20)));
+                            charge.setDueDate(thisCycleDue.isAfter(today) ? priorCycleDue : thisCycleDue);
                             charge.setStatus(RentChargeStatus.OVERDUE);
                             chargeBatch.add(charge);
                             overdue++;
                         }
                         case 3 -> {
-                            charge.setDueDate(current.atDay(Math.min(5, current.lengthOfMonth())));
+                            charge.setDueDate(thisCycleDue);
                             charge.setStatus(RentChargeStatus.PARTIAL);
                             chargeBatch.add(charge);
                             long half = Math.max(50_000L, monthly / 2);
@@ -267,19 +285,24 @@ public class DevRentBulkSeedRunner implements ApplicationRunner {
                             partial++;
                         }
                         default -> {
-                            charge.setDueDate(today.minusDays(25));
+                            charge.setDueDate(priorCycleDue);
+                            charge.setPeriodLabel(YearMonth.from(priorCycleDue).toString());
+                            charge.setPeriodStart(priorCycleDue.minusMonths(1));
                             charge.setStatus(RentChargeStatus.OVERDUE);
                             chargeBatch.add(charge);
                             overdue++;
 
                             YearMonth prior = current.minusMonths(1);
+                            // Second late month — still on the move-in anniversary day
+                            YearMonth older = prior.minusMonths(1);
                             RentCharge priorCharge = new RentCharge();
                             priorCharge.setTenant(tenant);
                             priorCharge.setUnit(unit);
                             priorCharge.setAmount(monthly);
                             priorCharge.setCurrency("UGX");
-                            priorCharge.setPeriodLabel(prior.toString());
-                            priorCharge.setDueDate(prior.atDay(Math.min(5, prior.lengthOfMonth())));
+                            priorCharge.setPeriodLabel(older.toString());
+                            priorCharge.setDueDate(older.atDay(Math.min(dueDay, older.lengthOfMonth())));
+                            priorCharge.setPeriodStart(priorCharge.getDueDate().minusMonths(1));
                             priorCharge.setStatus(RentChargeStatus.OVERDUE);
                             priorCharge.setChargeType("RENT");
                             priorCharge.setCreatedAt(Instant.now());

@@ -45,9 +45,16 @@ public class RentPayment {
     @Column(name = "transaction_ref", nullable = false, unique = true, length = 128)
     private String transactionRef;
 
-    /** Amount paid in the charge's currency minor units (whole-number UGX). */
+    /** Amount paid toward the charge (rent / late fee / etc.) — excludes platform fee. */
     @Column(nullable = false)
     private long amount;
+
+    /**
+     * Platform fee charged to the tenant on top of {@link #amount}.
+     * Not applied to the charge balance; included in the gateway total.
+     */
+    @Column(name = "platform_fee_amount", nullable = false)
+    private long platformFeeAmount = 0;
 
     @Column(nullable = false, length = 8)
     private String currency = "UGX";
@@ -110,6 +117,12 @@ public class RentPayment {
 
     public long getAmount()                          { return amount; }
     public void setAmount(long a)                    { this.amount = a; }
+
+    public long getPlatformFeeAmount()               { return platformFeeAmount; }
+    public void setPlatformFeeAmount(long fee)       { this.platformFeeAmount = Math.max(0L, fee); }
+
+    /** Total charged to the tenant (rent portion + platform fee). */
+    public long getTotalCharged()                    { return amount + Math.max(0L, platformFeeAmount); }
 
     public String getCurrency()                      { return currency; }
     public void setCurrency(String c)                { this.currency = c != null ? c : "UGX"; }

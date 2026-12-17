@@ -347,7 +347,7 @@ export default function TenantHome({
                 : daysLeft == null
                   ? 'Active tenancy'
                   : daysOverdue
-                    ? `${Math.abs(daysLeft)} days overdue`
+                    ? `${Math.abs(daysLeft)} days late`
                     : `${daysLeft} days remaining`
             }
           >
@@ -389,7 +389,7 @@ export default function TenantHome({
                   : daysLeft == null
                     ? 'active'
                     : daysOverdue
-                      ? 'days overdue'
+                      ? 'days late'
                       : daysLeft === 1
                         ? 'day left'
                         : 'days left'}
@@ -481,7 +481,7 @@ export default function TenantHome({
                     ? `${graceDays}-day grace after due date`
                     : 'Applied after due date'}
                   {overdueAfter != null && overdueAfter > 0
-                    ? ` · overdue after ${overdueAfter} day${overdueAfter === 1 ? '' : 's'}`
+                    ? ` · late after ${overdueAfter} day${overdueAfter === 1 ? '' : 's'}`
                     : ''}
                 </em>
               </span>
@@ -604,7 +604,7 @@ export default function TenantHome({
 
         <div className="th-legend">
           <span><i className="lg covered" />Paid</span>
-          <span><i className="lg late" />Overdue</span>
+          <span><i className="lg late" />Late</span>
           <span><i className="lg future" />Not yet</span>
           <span><i className="lg today" />Today</span>
         </div>

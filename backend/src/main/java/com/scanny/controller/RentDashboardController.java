@@ -514,7 +514,8 @@ public class RentDashboardController {
             @org.springframework.security.core.annotation.AuthenticationPrincipal org.springframework.security.oauth2.jwt.Jwt jwt,
             @org.springframework.web.bind.annotation.RequestHeader(value = ACCESS_KEY_HEADER, required = false) String accessKey,
             @org.springframework.web.bind.annotation.PathVariable String propertyId) {
-        resolveAccount(jwt, accessKey); // auth check
+        RentAccount account = resolveAccount(jwt, accessKey);
+        propertyService.requireAnyAccess(account, propertyService.requireProperty(propertyId));
         return maintenanceService.listForProperty(propertyId);
     }
 
@@ -525,7 +526,8 @@ public class RentDashboardController {
             @org.springframework.web.bind.annotation.PathVariable String propertyId,
             @org.springframework.web.bind.annotation.PathVariable String requestId,
             @org.springframework.web.bind.annotation.RequestBody RentDtos.UpdateMaintenanceStatusRequest req) {
-        resolveAccount(jwt, accessKey);
+        RentAccount account = resolveAccount(jwt, accessKey);
+        propertyService.requireManagerAccess(account, propertyService.requireProperty(propertyId));
         if ((req.status() == null || req.status().isBlank())
                 && req.priority() == null && req.assigneeName() == null
                 && req.assigneePhone() == null && req.boardOrder() == null) {

@@ -332,7 +332,7 @@ export function ConfigTab({ dashboards, loading, onSaved }: ConfigTabProps) {
                           : 'None',
                   },
                   { label: 'Grace', value: `${p.gracePeriodDays || 0}d` },
-                  { label: 'Overdue', value: `${p.overdueAfterDays || 7}d` },
+                  { label: 'Late after', value: `${p.overdueAfterDays || 7}d` },
                   {
                     label: 'Platform fee',
                     value: p.platformFeeOverride > 0 ? `${p.platformFeeOverride.toLocaleString()} UGX` : 'Default',

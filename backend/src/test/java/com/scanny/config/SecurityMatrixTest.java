@@ -107,6 +107,38 @@ class SecurityMatrixTest {
     }
 
     @Test
+    void rentDeviceBindingsRequiresAuth() throws Exception {
+        mockMvc.perform(get("/api/rent/properties/RP-DEMO/device-bindings"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void rentDeviceBindingsRejectsMerchantRole() throws Exception {
+        mockMvc.perform(get("/api/rent/properties/RP-DEMO/device-bindings")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_MERCHANT"))))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void rentDeviceBindingsAllowsRentManagerAtSecurityLayer() throws Exception {
+        mockMvc.perform(get("/api/rent/properties/RP-DEMO/device-bindings")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_RENT_MANAGER"))))
+                .andExpect(result -> {
+                    int s = result.getResponse().getStatus();
+                    if (s == 403) {
+                        throw new AssertionError("RENT_MANAGER should not be forbidden by security layer");
+                    }
+                });
+    }
+
+    @Test
+    void propertyBroadcastsRejectsMerchantRole() throws Exception {
+        mockMvc.perform(get("/api/properties/RP-DEMO/broadcasts")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_MERCHANT"))))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
     void quickPayTrackIsPublic() throws Exception {
         mockMvc.perform(get("/api/quick-payments/public/track/TRK-NOTEXIST"))
                 .andExpect(result -> {

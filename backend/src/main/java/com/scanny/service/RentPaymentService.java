@@ -501,26 +501,29 @@ public class RentPaymentService {
 
         String transactionRef = generateTransactionRef();
         String period = charge.getPeriodLabel();
+        long platformFee = Math.max(0L, property.getPlatformFeeOverride());
+        long chargeTotal = requestedAmount + platformFee;
 
-        // 4. Create pending payment record
+        // 4. Create pending payment record (rent portion separate from platform fee)
         RentPayment payment = new RentPayment();
         payment.setCharge(charge);
         payment.setTransactionRef(transactionRef);
         payment.setAmount(requestedAmount);
+        payment.setPlatformFeeAmount(platformFee);
         payment.setCurrency(property.getCurrency());
         payment.setPaymentMethod(RentPaymentMethod.MOMO);
         payment.setStatus(RentPaymentStatus.Pending);
         payment.setCreatedAt(Instant.now());
         paymentRepository.save(payment);
 
-        // 5. Call gateway
+        // 5. Call gateway for rent + platform fee
         PaymentDtos.InitiateResponse gatewayResponse;
         try {
             gatewayResponse = paymentGatewayService.initiate(new PaymentDtos.InitiateRequest(
                     PaymentContext.RENT,
                     transactionRef,
                     req.paymentMethod(),
-                    (int) requestedAmount,
+                    (int) chargeTotal,
                     property.getCurrency(),
                     req.customerPhone().trim(),
                     req.customerName() != null ? req.customerName().trim() : "",
@@ -542,7 +545,7 @@ public class RentPaymentService {
                 transactionRef,
                 gatewayResponse.paymentId(),
                 property.getOwnerMomo(),
-                requestedAmount,
+                chargeTotal,
                 property.getCurrency(),
                 period,
                 List.of(period));
@@ -756,10 +759,12 @@ public class RentPaymentService {
         var leaseOpt = leaseService.findRenewableLeaseForTenant(tenant.getId());
         String baseRef = generateTransactionRef();
         List<RentPayment> payments = new java.util.ArrayList<>();
+        long platformFee = Math.max(0L, property.getPlatformFeeOverride());
         long total = 0;
         for (int i = 0; i < wanted.size(); i++) {
             if (remainingToAllocate <= 0) break; // custom amount already fully allocated
-            PeriodPlan plan = plans.get(i);            RentCharge charge = plan.charge() != null
+            PeriodPlan plan = plans.get(i);
+            RentCharge charge = plan.charge() != null
                     ? chargeRepository.findByIdForUpdate(plan.charge().getId())
                             .orElseThrow(() -> new ApiException(404, "Charge not found"))
                     : createPeriodCharge(unit, tenant, plan, leaseOpt.orElse(null));
@@ -767,19 +772,22 @@ public class RentPaymentService {
             if (amount <= 0) {
                 throw new ApiException(400, "A payment for " + plan.label() + " is already in progress.");
             }
+            // Platform fee is charged once on the first payment of the group.
+            long feeOnThis = (i == 0) ? platformFee : 0L;
 
             RentPayment payment = new RentPayment();
             payment.setCharge(charge);
             payment.setTransactionRef(i == 0 ? baseRef : baseRef + "-" + (i + 1));
             payment.setPaymentGroupRef(baseRef);
             payment.setAmount(amount);
+            payment.setPlatformFeeAmount(feeOnThis);
             payment.setCurrency(property.getCurrency());
             payment.setPaymentMethod(RentPaymentMethod.MOMO);
             payment.setStatus(RentPaymentStatus.Pending);
             payment.setCreatedAt(Instant.now());
             paymentRepository.save(payment);
             payments.add(payment);
-            total += amount;
+            total += amount + feeOnThis;
             touched.add(plan.label());
             if (customAmount != null) remainingToAllocate -= amount;
         }
@@ -880,8 +888,8 @@ public class RentPaymentService {
             return;
         }
 
-        // Verify the gateway-confirmed amount matches what we recorded
-        long expected = toComplete.stream().mapToLong(RentPayment::getAmount).sum();
+        // Verify the gateway-confirmed amount matches rent portions + platform fees
+        long expected = toComplete.stream().mapToLong(RentPayment::getTotalCharged).sum();
         if (confirmedAmount != null && confirmedAmount != expected) {
             log.error("[Rent] Amount mismatch for {}: recorded={} confirmed={}",
                     transactionRef, expected, confirmedAmount);
@@ -929,16 +937,36 @@ public class RentPaymentService {
         }
     }
 
+    /**
+     * Side effects after a rent payment is completed (gateway or manual):
+     * accounting event, tenant/owner receipt, and lease auto-renew when applicable.
+     */
+    @Transactional
+    public void afterPaymentCompleted(RentPayment payment) {
+        if (payment == null) return;
+        publishRentAccountingEvent(payment);
+        RentCharge charge = payment.getCharge();
+        if (charge != null) {
+            if (charge.getLease() != null) {
+                try {
+                    leaseService.autoRenewForPaidCycles(charge.getLease().getId());
+                } catch (RuntimeException e) {
+                    log.error("[Rent] Auto-renew failed for lease {}: {}",
+                            charge.getLease().getId(), e.getMessage(), e);
+                }
+            }
+            sendPaymentReceipts(payment, charge, payment.getTotalCharged(), charge.getPeriodLabel());
+        }
+    }
+
     private void publishRentAccountingEvent(RentPayment payment) {
 
         // ── Accounting event ──────────────────────────────────────────────────
         try {
             RentCharge chg    = chargeRepository.findById(payment.getCharge().getId()).orElse(null);
-            long chargeAmount = chg != null ? chg.getAmount() : payment.getAmount();
-            long platformFee  = chg != null && chg.getUnit() != null
-                    && chg.getUnit().getProperty() != null
-                    ? chg.getUnit().getProperty().getPlatformFeeOverride()
-                    : 0L;
+            long gross        = payment.getTotalCharged();
+            long platformFee  = payment.getPlatformFeeAmount();
+            long net          = Math.max(0L, gross - platformFee);
             String propId     = chg != null && chg.getUnit() != null
                     && chg.getUnit().getProperty() != null
                     ? chg.getUnit().getProperty().getId() : null;
@@ -949,7 +977,7 @@ public class RentPaymentService {
                     "RENT_PAYMENT_RECEIVED",
                     "RENT",
                     payment.getTransactionRef(),
-                    chargeAmount, platformFee, chargeAmount - platformFee,
+                    gross, platformFee, net,
                     0L, 0L, 0L,
                     null, propId, tenantId, null,
                     payment.getPaymentMethod() != null ? payment.getPaymentMethod().name() : "MOMO",

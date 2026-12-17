@@ -72,7 +72,7 @@ function statusText(s: string | null) {
     case "PAID":
       return "✓ Paid";
     case "OVERDUE":
-      return "! Overdue";
+      return "! Late";
     case "PARTIAL":
       return "~ Partial";
     case "WAIVED":
@@ -787,7 +787,7 @@ export default function RentPayPage({ token }: { token: string }) {
   const statusLabel = isPaid
     ? "✓ Paid"
     : isOverdue
-      ? "! Overdue"
+      ? "! Late"
       : sc === "PARTIAL"
         ? "~ Partial"
         : statusText(sc);
@@ -1028,7 +1028,7 @@ export default function RentPayPage({ token }: { token: string }) {
                       }}
                     >
                       {ctx.daysRemaining < 0
-                        ? `${Math.abs(ctx.daysRemaining)}d overdue`
+                        ? `${Math.abs(ctx.daysRemaining)}d late`
                         : ctx.daysRemaining === 0
                           ? "due today"
                           : `${ctx.daysRemaining}d left`}

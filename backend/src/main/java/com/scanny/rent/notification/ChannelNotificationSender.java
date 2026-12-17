@@ -15,8 +15,8 @@ import org.springframework.stereotype.Component;
  * Real rent notification delivery: WhatsApp Meta templates + Africa's Talking SMS.
  *
  * <p>Replaces {@link LogOnlyNotificationSender} as the primary {@link NotificationSender}.
- * When a channel is disabled / stubbed, the send is logged and treated as success so
- * reminder schedulers can stamp {@code sentAt} without blocking the job.
+ * Failures are returned as {@link NotificationSendResult#failed} so schedulers leave
+ * {@code sentAt} null and can retry on the next pass.
  */
 @Primary
 @Component
@@ -36,27 +36,30 @@ public class ChannelNotificationSender implements NotificationSender {
     }
 
     @Override
-    public void send(String channel, String recipient, String subject,
+    public NotificationSendResult send(String channel, String recipient, String subject,
                      String body, String referenceId) {
         String ch = channel == null ? "" : channel.trim().toUpperCase(Locale.ROOT);
         String phone = PhoneUtils.normalize(recipient);
         String preview = truncate(body);
         String subj = subject != null ? subject : "";
 
-        switch (ch) {
+        return switch (ch) {
             case "WHATSAPP" -> sendWhatsApp(phone, subj, body, preview, referenceId);
             case "SMS" -> sendSms(phone, subj, body, preview, referenceId);
-            default -> log.info(
-                    "[RentNotif] SKIP unsupported channel={} recipient={} ref={}",
-                    channel, phone, referenceId);
-        }
+            default -> {
+                log.info(
+                        "[RentNotif] SKIP unsupported channel={} recipient={} ref={}",
+                        channel, phone, referenceId);
+                yield NotificationSendResult.skipped("unsupported channel: " + channel);
+            }
+        };
     }
 
-    private void sendWhatsApp(
+    private NotificationSendResult sendWhatsApp(
             String phone, String subject, String body, String preview, String referenceId) {
         if (phone.isBlank()) {
             log.warn("[RentNotif] WhatsApp skipped — blank phone ref={}", referenceId);
-            return;
+            return NotificationSendResult.failed("blank phone");
         }
         String templateKey = resolveWhatsAppTemplate(subject, referenceId);
         List<String> params = List.of(
@@ -71,16 +74,18 @@ public class ChannelNotificationSender implements NotificationSender {
                     phone, templateKey, params, preview);
             log.info("[RentNotif] WhatsApp sent ref={} template={} providerId={}",
                     referenceId, templateKey, id);
+            return NotificationSendResult.sent();
         } catch (Exception ex) {
             log.warn("[RentNotif] WhatsApp failed ref={} err={}", referenceId, ex.getMessage());
+            return NotificationSendResult.failed(ex.getMessage());
         }
     }
 
-    private void sendSms(
+    private NotificationSendResult sendSms(
             String phone, String subject, String body, String preview, String referenceId) {
         if (phone.isBlank()) {
             log.warn("[RentNotif] SMS skipped — blank phone ref={}", referenceId);
-            return;
+            return NotificationSendResult.failed("blank phone");
         }
         String text = (subject != null && !subject.isBlank())
                 ? subject + "\n" + (body != null ? body : "")
@@ -94,8 +99,17 @@ public class ChannelNotificationSender implements NotificationSender {
             );
             log.info("[RentNotif] SMS result={} ref={} providerId={}",
                     result.status(), referenceId, result.providerRef());
+            String status = result.status() != null ? result.status().toUpperCase(Locale.ROOT) : "";
+            if (status.contains("FAIL")) {
+                return NotificationSendResult.failed(status.isBlank() ? "SMS failed" : status);
+            }
+            if ("SKIPPED".equals(status)) {
+                return NotificationSendResult.skipped(result.detail());
+            }
+            return NotificationSendResult.sent();
         } catch (Exception ex) {
             log.warn("[RentNotif] SMS failed ref={} err={}", referenceId, ex.getMessage());
+            return NotificationSendResult.failed(ex.getMessage());
         }
     }
 

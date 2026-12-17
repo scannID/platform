@@ -54,8 +54,8 @@ public class RentCharge {
     @Column(nullable = false, length = 8)
     private String currency = "UGX";
 
-    /** ISO year-month string, e.g. "2026-11". Used as the deduplication key. */
-    @Column(name = "period_label", nullable = false, length = 32)
+    /** ISO year-month string, e.g. "2026-11", or derived labels for ad-hoc / late fees. */
+    @Column(name = "period_label", nullable = false, length = 64)
     private String periodLabel;
 
     @Column(name = "due_date", nullable = false)
