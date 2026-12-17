@@ -1389,7 +1389,10 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
       if (!selectedRow || !selectedDash) return null
       const isVacant = !selectedRow.unit.activeTenant
       const goManage = () => {
+        // Close whichever fullscreen view we are in, otherwise the page changes behind it.
         setMatrixFullscreen(false)
+        setSinglePropertyView(null)
+        setSelectedUnitId(null)
         setSidebarTab('units')
         setSelectedProperty({ id: selectedDash.property.id, role: portfolio.find((p) => p.propertyId === selectedDash.property.id)?.role ?? 'OWNER_MANAGER' })
       }
@@ -1966,7 +1969,8 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
           const allUnits = filterMatrixUnits(propDash)
           
           return (
-            <div style={{ position: 'fixed', inset: 0, zIndex: 2000, background: 'var(--background)', display: 'flex', flexDirection: 'column' }}>
+            <div style={{ position: 'fixed', inset: 0, zIndex: 40, background: 'var(--background)', display: 'flex', flexDirection: 'column' }}>
+              {/* z-40 like the fullscreen matrix: the unit sheet and Add-tenant dialogs (z-50) must open ABOVE this overlay. */}
               {/* Header */}
               <div style={{ padding: '14px 24px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, background: 'var(--card)' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>

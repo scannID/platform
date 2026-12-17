@@ -386,7 +386,10 @@ export default function RentPayPage({ token }: { token: string }) {
   // Keep the ticked months valid as the list changes. Until the tenant chooses, default
   // to everything due now (arrears + current month); advance months are opt-in.
   const periodsRef = useRef<PayablePeriod[]>([]);
-  periodsRef.current = periods;
+  // Synced in an effect (not during render) so the payPhase effect below can read the latest list.
+  useEffect(() => {
+    periodsRef.current = periods;
+  }, [periods]);
   useEffect(() => {
     setSelectedLabels((prev) => {
       const prefix = payablePrefix(periods);
