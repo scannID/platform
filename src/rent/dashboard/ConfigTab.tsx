@@ -3,6 +3,7 @@ import { Building2, ChevronDown, Search } from 'lucide-react'
 import { MoMoPhoneInput } from '../../components/MoMoPhoneInput'
 import { rentDashboardApi } from '../api'
 import { CenteredDanceLoader } from './opsShared'
+import { PropertyLogoCard } from './PropertyLogoCard'
 import type { PropertyDashboard } from '../types'
 import {
   btnPrimaryStyle,
@@ -13,7 +14,8 @@ import {
   fieldSelectWrapStyle,
   selectChevronStyle,
 } from './styles'
-import { ViewingSettingsSection } from './ViewingSettingsSection'
+/** Numeric fields start empty instead of showing a "0". */
+const blankZero = (n: number | null | undefined) => (n ? String(n) : '')
 
 type ConfigTabProps = {
   dashboards: PropertyDashboard[]
@@ -33,14 +35,11 @@ export function ConfigTab({ dashboards, loading, onSaved }: ConfigTabProps) {
   const [cfgOwnerMomo, setCfgOwnerMomo] = useState('')
   const [cfgTimezone, setCfgTimezone] = useState('Africa/Kampala')
   const [cfgPartial, setCfgPartial] = useState(true)
-  const [cfgMinPayment, setCfgMinPayment] = useState('0')
+  const [cfgMinPayment, setCfgMinPayment] = useState('')
   const [cfgLateFeeType, setCfgLateFeeType] = useState('NONE')
-  const [cfgLateFeeAmount, setCfgLateFeeAmount] = useState('0')
-  const [cfgPlatformOverride, setCfgPlatformOverride] = useState('0')
-  const [cfgGracePeriod, setCfgGracePeriod] = useState('0')
-  const [cfgOverdueDays, setCfgOverdueDays] = useState('0')
-  const [cfgViewingsPaused, setCfgViewingsPaused] = useState(false)
-  const [cfgViewingFee, setCfgViewingFee] = useState('0')
+  const [cfgLateFeeAmount, setCfgLateFeeAmount] = useState('')
+  const [cfgGracePeriod, setCfgGracePeriod] = useState('')
+  const [cfgOverdueDays, setCfgOverdueDays] = useState('')
   const [cfgSaving, setCfgSaving] = useState(false)
   const [cfgSaveOk, setCfgSaveOk] = useState(false)
   const [cfgSaveError, setCfgSaveError] = useState<string | null>(null)
@@ -64,18 +63,15 @@ export function ConfigTab({ dashboards, loading, onSaved }: ConfigTabProps) {
     setCfgOwnerMomo(p.ownerMomo)
     setCfgTimezone(p.timezone || 'Africa/Kampala')
     setCfgPartial(p.partialPaymentAllowed)
-    setCfgMinPayment(String(p.minPaymentAmount ?? 0))
+    setCfgMinPayment(blankZero(p.minPaymentAmount))
     setCfgLateFeeType(p.lateFeeType || 'NONE')
     setCfgLateFeeAmount(
       p.lateFeeType === 'PERCENT'
-        ? String((p.lateFeeAmount ?? 0) / 100)
-        : String(p.lateFeeAmount ?? 0)
+        ? blankZero((p.lateFeeAmount ?? 0) / 100)
+        : blankZero(p.lateFeeAmount)
     )
-    setCfgPlatformOverride(String(p.platformFeeOverride ?? 0))
-    setCfgGracePeriod(String(p.gracePeriodDays ?? 0))
-    setCfgOverdueDays(String(p.overdueAfterDays ?? 0))
-    setCfgViewingsPaused(p.viewingsPaused ?? false)
-    setCfgViewingFee(String(p.viewingFeeUgx ?? 0))
+    setCfgGracePeriod(blankZero(p.gracePeriodDays))
+    setCfgOverdueDays(blankZero(p.overdueAfterDays))
     setUtilMsg(null)
     setUtilErr(null)
   }
@@ -100,11 +96,8 @@ export function ConfigTab({ dashboards, loading, onSaved }: ConfigTabProps) {
         minPaymentAmount: Number(cfgMinPayment) || 0,
         lateFeeType: cfgLateFeeType,
         lateFeeAmount: storedAmount,
-        platformFeeOverride: Math.round(Number(cfgPlatformOverride)) || 0,
         gracePeriodDays: Number(cfgGracePeriod) || 0,
         overdueAfterDays: Number(cfgOverdueDays) || 0,
-        viewingsPaused: cfgViewingsPaused,
-        viewingFeeUgx: Math.max(0, Math.round(Number(cfgViewingFee)) || 0),
       })
       cfgSeededRef.current = null // force re-seed on next visit
       setCfgSaveOk(true)
@@ -365,6 +358,13 @@ export function ConfigTab({ dashboards, loading, onSaved }: ConfigTabProps) {
               </div>
             </div>
 
+            <PropertyLogoCard
+              propertyId={activePd.property.id}
+              card={sectionCard}
+              title={sectionTitle}
+              hint={sectionHint}
+            />
+
             <form
               onSubmit={(e) => void handleSaveConfig(e, activePd.property.id)}
               style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, alignItems: 'stretch' }}
@@ -417,18 +417,13 @@ export function ConfigTab({ dashboards, loading, onSaved }: ConfigTabProps) {
               <div style={{ ...sectionCard, height: '100%', boxSizing: 'border-box' }}>
                 <div>
                   <p style={sectionTitle}>Payment settings</p>
-                  <p style={sectionHint}>Minimums, platform fee override, and partial payment rules.</p>
+                  <p style={sectionHint}>Minimums and partial payment rules. Platform fee and public viewings are managed by Koddly admin.</p>
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }} className="config-fields-2">
                   <label style={{ display: 'grid', gap: 6 }}>
                     <span style={fieldLabelStyle}>Min payment amount (UGX)</span>
                     <input className="scanny-input" type="number" min={0} value={cfgMinPayment} onChange={(e) => setCfgMinPayment(e.target.value)} style={fieldInputStyle} disabled={cfgSaving} />
                     <span style={{ fontSize: 11, color: 'var(--muted-foreground)' }}>0 = no minimum floor</span>
-                  </label>
-                  <label style={{ display: 'grid', gap: 6 }}>
-                    <span style={fieldLabelStyle}>Platform fee override (UGX)</span>
-                    <input className="scanny-input" type="number" min={0} step={500} value={cfgPlatformOverride} onChange={(e) => setCfgPlatformOverride(e.target.value)} style={fieldInputStyle} disabled={cfgSaving} />
-                    <span style={{ fontSize: 11, color: 'var(--muted-foreground)' }}>0 = use platform default</span>
                   </label>
                 </div>
                 <label
@@ -463,7 +458,7 @@ export function ConfigTab({ dashboards, loading, onSaved }: ConfigTabProps) {
                   <div style={fieldSelectWrapStyle}>
                     <select
                       value={cfgLateFeeType}
-                      onChange={(e) => { setCfgLateFeeType(e.target.value); setCfgLateFeeAmount('0') }}
+                      onChange={(e) => { setCfgLateFeeType(e.target.value); setCfgLateFeeAmount('') }}
                       style={fieldSelectStyle}
                       disabled={cfgSaving}
                     >
@@ -563,20 +558,6 @@ export function ConfigTab({ dashboards, loading, onSaved }: ConfigTabProps) {
                     </span>
                   )}
                 </div>
-              </div>
-
-              <div style={{ ...sectionCard, gridColumn: '1 / -1' }}>
-                <div>
-                  <p style={sectionTitle}>Public viewings</p>
-                  <p style={sectionHint}>Control the paid viewing flow for vacant units on the public page.</p>
-                </div>
-                <ViewingSettingsSection
-                  paused={cfgViewingsPaused}
-                  fee={cfgViewingFee}
-                  onPausedChange={setCfgViewingsPaused}
-                  onFeeChange={setCfgViewingFee}
-                  disabled={cfgSaving}
-                />
               </div>
 
               <div style={{ ...sectionCard, gridColumn: '1 / -1' }}>

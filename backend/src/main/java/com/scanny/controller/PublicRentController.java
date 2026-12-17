@@ -67,6 +67,36 @@ public class PublicRentController {
         this.broadcastService = broadcastService;
     }
 
+    /** The property's logo as an image (for <img src>). 404 when the manager has not uploaded one. */
+    @GetMapping("/pay/{token}/logo")
+    public org.springframework.http.ResponseEntity<byte[]> payLogo(@PathVariable String token) {
+        String logo = rentPaymentService.logoForToken(token);
+        if (logo == null || logo.isBlank()) {
+            return org.springframework.http.ResponseEntity.notFound().build();
+        }
+        if (logo.startsWith("https://")) {
+            return org.springframework.http.ResponseEntity.status(302)
+                    .header("Location", logo).build();
+        }
+        int comma = logo.indexOf(',');
+        int semi = logo.indexOf(';');
+        if (!logo.startsWith("data:image/") || comma < 0 || semi < 0 || semi > comma) {
+            return org.springframework.http.ResponseEntity.notFound().build();
+        }
+        String mime = logo.substring(5, semi);
+        byte[] bytes;
+        try {
+            bytes = java.util.Base64.getDecoder().decode(logo.substring(comma + 1));
+        } catch (IllegalArgumentException e) {
+            return org.springframework.http.ResponseEntity.notFound().build();
+        }
+        return org.springframework.http.ResponseEntity.ok()
+                .contentType(org.springframework.http.MediaType.parseMediaType(mime))
+                .cacheControl(org.springframework.http.CacheControl.noCache())
+                .header("X-Content-Type-Options", "nosniff")
+                .body(bytes);
+    }
+
     /** Resolve an assigned tenant id from a pay QR token, or 404. */
     private String requireTenantId(String token) {
         RentDtos.TenantPayContext ctx = rentPaymentService.resolvePayContext(token);

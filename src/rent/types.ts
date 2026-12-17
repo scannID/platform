@@ -242,6 +242,10 @@ export interface TenantPayContext {
   tenantId: string | null
   /** First name only — backend strips the surname. */
   tenantFirstName: string | null
+  /** Effective public viewing fee in whole UGX (property config, else platform default). */
+  viewingFeeUgx?: number
+  /** True when the manager paused the public viewing-fee flow. */
+  viewingsPaused?: boolean
   // ── Charge / balance ───────────────────────────────────────────────────────
   totalRent: number | null
   paidAmount: number | null
@@ -476,6 +480,14 @@ export interface CreateTenantRequest {
 export interface CoveredPeriod {
   start: string
   end: string
+  /** Day the payment for this cycle was received (YYYY-MM-DD); null when waived. */
+  paidOn?: string | null
+  /** Charge status of the cycle: PAID | WAIVED | UNPAID | PARTIAL | OVERDUE … (every rent cycle is listed). */
+  status?: string | null
+  /** Completed payments received for this cycle (whole UGX). */
+  amountPaid?: number | null
+  /** Charge period label, e.g. 2026-12. */
+  periodLabel?: string | null
 }
 
 export interface GenerateChargesRequest {

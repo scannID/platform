@@ -209,7 +209,7 @@ export default function TicketPurchasePage({ masterQrToken }: Props) {
   const [ticketClass, setTicketClass] = useState('')
   const [holderName, setHolderName] = useState('')
   const [holderPhone, setHolderPhone] = useState('')
-  const [paymentPhone, setPaymentPhone] = useState('0')
+  const [paymentPhone, setPaymentPhone] = useState('')
   const [presaleCode, setPresaleCode] = useState('')
   const [feeConsent, setFeeConsent] = useState(false)
   const paymentProvider = detectProvider(paymentPhone || holderPhone)
@@ -639,8 +639,7 @@ export default function TicketPurchasePage({ masterQrToken }: Props) {
                 type="tel"
                 value={holderPhone}
                 onChange={(e) => {
-                  const v = e.target.value
-                  setHolderPhone(!v ? '0' : !v.startsWith('0') ? '0' + v.replace(/^0*/, '') : v)
+                  setHolderPhone(e.target.value)
                 }}
                 autoComplete="tel"
                 required

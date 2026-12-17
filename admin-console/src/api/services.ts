@@ -1,7 +1,9 @@
 // Admin API Services — paths aligned with Spring controllers
 
-import { api } from './client'
+import { api, setConfigUnlockToken } from './client'
 import type {
+  ConfigAccessStatus,
+  ConfigUnlockResponse,
   DashboardMetrics,
   ActivityEvent,
   TopMerchant,
@@ -287,6 +289,38 @@ export const configsApi = {
 
   setSystemBusy: async (busyMode: boolean, pauseMessage?: string): Promise<ConfigActionResult> => {
     return api.post<ConfigActionResult>('/admin/configs/system-busy', { busyMode, pauseMessage })
+  },
+
+  // ── Server-side Configs access gate ───────────────────────────────────────
+  accessStatus: (): Promise<ConfigAccessStatus> =>
+    api.get<ConfigAccessStatus>('/admin/configs/access/status'),
+
+  unlock: async (password: string): Promise<ConfigUnlockResponse> => {
+    const res = await api.post<ConfigUnlockResponse>('/admin/configs/access/unlock', { password })
+    setConfigUnlockToken(res.token)
+    return res
+  },
+
+  /** Super admin only: first-time password setup. Also unlocks. */
+  setupPassword: async (password: string): Promise<ConfigUnlockResponse> => {
+    const res = await api.post<ConfigUnlockResponse>('/admin/configs/access/setup', { password })
+    setConfigUnlockToken(res.token)
+    return res
+  },
+
+  /** Super admin only: change password (needs the current one). Also unlocks. */
+  changePassword: async (currentPassword: string, password: string): Promise<ConfigUnlockResponse> => {
+    const res = await api.post<ConfigUnlockResponse>('/admin/configs/access/change', { currentPassword, password })
+    setConfigUnlockToken(res.token)
+    return res
+  },
+
+  lock: async (): Promise<void> => {
+    try {
+      await api.post('/admin/configs/access/lock')
+    } finally {
+      setConfigUnlockToken(null)
+    }
   },
 }
 

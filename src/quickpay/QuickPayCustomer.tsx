@@ -20,7 +20,7 @@ export default function QuickPayCustomer({ qrToken }: Props) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [customerName, setCustomerName] = useState('')
-  const [customerPhone, setCustomerPhone] = useState('0')
+  const [customerPhone, setCustomerPhone] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [txnRef, setTxnRef] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)

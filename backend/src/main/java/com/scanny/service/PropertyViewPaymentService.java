@@ -28,22 +28,30 @@ public class PropertyViewPaymentService {
 
     private static final Logger log = LoggerFactory.getLogger(PropertyViewPaymentService.class);
 
-    /**
-     * Default viewing fee in UGX (can be made configurable later).
-     */
-    private static final long DEFAULT_VIEWING_FEE = 5000;
-
     private final PropertyViewPaymentRepository viewPaymentRepository;
     private final RentPropertyService propertyService;
     private final PaymentGatewayService paymentGatewayService;
+    private final ViewingConfigService viewingConfigService;
 
     public PropertyViewPaymentService(
             PropertyViewPaymentRepository viewPaymentRepository,
             RentPropertyService propertyService,
-            PaymentGatewayService paymentGatewayService) {
+            PaymentGatewayService paymentGatewayService,
+            ViewingConfigService viewingConfigService) {
         this.viewPaymentRepository = viewPaymentRepository;
         this.propertyService = propertyService;
         this.paymentGatewayService = paymentGatewayService;
+        this.viewingConfigService = viewingConfigService;
+    }
+
+    /** The fee a viewer is charged: set platform-wide in the admin console (Configs > Public Viewings). */
+    public long effectiveViewingFee() {
+        return viewingConfigService.read().feeUgx();
+    }
+
+    /** True when the admin has paused public viewings platform-wide. */
+    public boolean viewingsPaused() {
+        return viewingConfigService.read().paused();
     }
 
     /**
@@ -89,11 +97,10 @@ public class PropertyViewPaymentService {
         RentProperty property = propertyService.requirePropertyByToken(propertyToken);
 
         // 1b. Managers can pause viewings (e.g. no vacancies) — reject new payments.
-        if (property.isViewingsPaused()) {
+        if (viewingsPaused()) {
             throw new ApiException(400, "Viewings are currently paused for this property");
         }
-        long viewingFee = property.getViewingFeeUgx() > 0
-                ? property.getViewingFeeUgx() : DEFAULT_VIEWING_FEE;
+        long viewingFee = effectiveViewingFee();
 
         // 2. Check if already paid
         String phone = request.phone().trim();

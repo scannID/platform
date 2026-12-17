@@ -1,5 +1,5 @@
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react'
-import { Home, PauseCircle, Plus } from 'lucide-react'
+import { Home, Plus } from 'lucide-react'
 import { rentDashboardApi } from '../api'
 import { PaginationBar } from '../../components/PaginationBar'
 import { usePagination } from '../../hooks/usePagination'
@@ -78,7 +78,6 @@ export function VacancyPipelineTab({ dashboards }: { dashboards: PropertyDashboa
 
   useEffect(() => { void load() }, [load])
 
-  const pausedProps = dashboards.filter((d) => d.property.viewingsPaused && (!propertyId || d.property.id === propertyId))
   const unitsFor = (pid: string) => dashboards.find((d) => d.property.id === pid)?.units.map((u) => u.unit) ?? []
   const unitLabel = (pid: string, unitId: string | null) =>
     unitId ? unitsFor(pid).find((u) => u.id === unitId)?.unitNumber ?? '—' : '—'
@@ -156,22 +155,6 @@ export function VacancyPipelineTab({ dashboards }: { dashboards: PropertyDashboa
           </div>
         }
       />
-
-      {pausedProps.length > 0 && (
-        <div
-          role="status"
-          style={{
-            display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', marginBottom: 14, borderRadius: 10,
-            border: '1px solid color-mix(in srgb, #d97706 40%, transparent)',
-            background: 'color-mix(in srgb, #d97706 10%, transparent)', fontSize: 13,
-          }}
-        >
-          <PauseCircle size={16} style={{ color: '#d97706', flexShrink: 0 }} />
-          <span>
-            Public viewings are <strong>paused</strong> for {pausedProps.map((d) => d.property.name).join(', ')}. New viewing-fee payments are blocked until you resume them in Config.
-          </span>
-        </div>
-      )}
 
       {/* Stage chips */}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
@@ -262,9 +245,6 @@ export function VacancyPipelineTab({ dashboards }: { dashboards: PropertyDashboa
                 <span style={fieldLabelStyle}>Property</span>
                 <PropertySelect properties={properties} value={fProperty} onChange={(v) => { setFProperty(v); setFUnit('') }} disabled={saving} />
               </label>
-            )}
-            {dashboards.find((d) => d.property.id === fProperty)?.property.viewingsPaused && (
-              <p style={{ margin: 0, fontSize: 12, color: '#d97706' }}>Public viewings are paused for this property — manual leads still work.</p>
             )}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
               <label style={{ display: 'grid', gap: 6 }}>

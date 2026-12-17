@@ -385,6 +385,7 @@ export type ConfigSection =
   | 'notifications'
   | 'features'
   | 'ticketing'
+  | 'viewings'
 
 export type ConfigMap = Record<string, string | number | boolean>
 
@@ -397,6 +398,7 @@ export interface PlatformConfigs {
   notifications: ConfigMap
   features: ConfigMap
   ticketing: ConfigMap
+  viewings?: ConfigMap
 }
 
 export interface AllConfigsResponse {
@@ -408,6 +410,17 @@ export interface ConfigSectionResponse {
   config: ConfigMap
   updatedAt: string | null
   updatedBy: string | null
+}
+
+export interface ConfigAccessStatus {
+  passwordSet: boolean
+  superAdmin: boolean
+  unlocked: boolean
+}
+
+export interface ConfigUnlockResponse {
+  token: string
+  expiresAt: string
 }
 
 export interface ConfigActionResult {

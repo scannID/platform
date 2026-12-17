@@ -56,7 +56,7 @@ export default function TicketTransferAcceptPage({ transferToken }: Props) {
   const [loading, setLoading]     = useState(true)
   const [error, setError]         = useState<string | null>(null)
   const [name, setName]           = useState('')
-  const [phone, setPhone]         = useState('0')
+  const [phone, setPhone]         = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [done, setDone]           = useState(false)
@@ -90,7 +90,7 @@ export default function TicketTransferAcceptPage({ transferToken }: Props) {
   async function handleAccept(e: FormEvent) {
     e.preventDefault()
     if (!name.trim()) { setSubmitError('Your name is required'); return }
-    if (!phone.trim() || phone === '0') { setSubmitError('Your WhatsApp number is required'); return }
+    if (!phone.trim()) { setSubmitError('Your WhatsApp number is required'); return }
     try {
       setSubmitting(true)
       setSubmitError(null)
@@ -250,7 +250,7 @@ export default function TicketTransferAcceptPage({ transferToken }: Props) {
           <button
             type="submit"
             className="tk-cta"
-            disabled={submitting || !name.trim() || phone === '0'}
+            disabled={submitting || !name.trim() || !phone.trim()}
           >
             {submitting ? 'Accepting transfer…' : 'Accept ticket →'}
           </button>

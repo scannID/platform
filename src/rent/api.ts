@@ -198,7 +198,7 @@ function patch<T>(path: string, body?: unknown, accessKey?: string | null) {
 
 /** Public tenant endpoints — no Keycloak, hard timeout so the pay page never spins forever. */
 function publicGet<T>(path: string, timeoutMs = 12000) {
-  return request<T>(path, { method: 'GET' }, null, { skipAuth: true, timeoutMs })
+  return request<T>(path, { method: 'GET', cache: 'no-store' }, null, { skipAuth: true, timeoutMs })
 }
 
 function publicPost<T>(path: string, body?: unknown, timeoutMs = 12000) {
@@ -253,6 +253,10 @@ export const rentAuthApi = {
 // ── Public endpoints (no access key) ─────────────────────────────────────────
 
 export const rentPublicApi = {
+  /** `<img src>` for the property's logo on the tenant pay page (404 when none is set). */
+  logoUrl: (token: string): string =>
+    `${BASE}/public/rent/pay/${encodeURIComponent(token)}/logo`,
+
   /** Create / retrieve a rent account (idempotent by email). */
   createAccount: (req: CreateAccountRequest): Promise<RentAccount> =>
     post('/public/rent/accounts', req),
@@ -389,6 +393,14 @@ export const rentDashboardApi = {
 
   updateProperty: (propertyId: string, req: UpdatePropertyRequest): Promise<RentProperty> =>
     post(`/rent/dashboard/properties/${propertyId}/update`, req),
+
+  /** Property logo shown to tenants (data URL / https URL, or null when none). */
+  getPropertyLogo: (propertyId: string): Promise<{ logoUrl: string | null }> =>
+    get(`/rent/dashboard/properties/${propertyId}/logo`),
+
+  /** Upload a logo (pass null to remove it). */
+  setPropertyLogo: (propertyId: string, logoUrl: string | null): Promise<{ logoUrl: string | null }> =>
+    post(`/rent/dashboard/properties/${propertyId}/logo`, { logoUrl: logoUrl ?? '' }),
 
   generateChargeForUnit: (propertyId: string, unitId: string, req: GenerateChargesRequest): Promise<RentCharge> =>
     post(`/rent/dashboard/properties/${propertyId}/units/${unitId}/charges/generate`, req),

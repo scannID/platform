@@ -12,6 +12,10 @@ import {
   Smartphone,
   UserRound,
   Megaphone,
+  Check as CheckIcon,
+  Clock as ClockIcon,
+  X as XIcon,
+  Printer,
 } from "lucide-react";
 import { rentPublicApi } from "./api";
 import type {
@@ -160,6 +164,26 @@ export default function RentPayPage({ token }: { token: string }) {
   const [formError, setFormError] = useState<string | null>(null);
   const [payResult, setPayResult] =
     useState<InitiateRentPaymentResponse | null>(null);
+  /** Receipt of the payment just made, so it can be opened from the Receipts tab right away. */
+  const [lastReceipt, setLastReceipt] = useState<{
+    p: PaymentSummary;
+    period: string | null;
+    periodRange: string | null;
+    totalRent: number | null;
+    balance: number | null;
+  } | null>(null);
+  // Manager-uploaded property logo (falls back to the Koddly mark when none is set).
+  const [hasPropertyLogo, setHasPropertyLogo] = useState(false);
+  useEffect(() => {
+    if (!token) return;
+    let cancelled = false;
+    const img = new Image();
+    img.onload = () => { if (!cancelled) setHasPropertyLogo(true); };
+    img.onerror = () => { if (!cancelled) setHasPropertyLogo(false); };
+    img.src = rentPublicApi.logoUrl(token);
+    return () => { cancelled = true; };
+  }, [token]);
+  const logoSrc = hasPropertyLogo ? rentPublicApi.logoUrl(token) : "/koddlylogo3.png";
   const [pollStatus, setPollStatus] = useState<
     "Pending" | "Completed" | "Failed"
   >("Pending");
@@ -199,6 +223,39 @@ export default function RentPayPage({ token }: { token: string }) {
       cancelled = true;
     };
   }, [token]);
+
+  // Property QR gate: keep the viewing fee / pause state in sync with the manager's Config
+  // (re-check on tab focus and every few seconds while the gate is showing).
+  const onViewingGate = ctx?.tokenType === "property" && showPaymentGate && !hasPayedViewingFee;
+  useEffect(() => {
+    if (!onViewingGate) return;
+    let cancelled = false;
+    const sync = () => {
+      if (cancelled || document.hidden) return;
+      rentPublicApi
+        .resolvePayContext(token)
+        .then((fresh) => {
+          if (cancelled) return;
+          setCtx((prev) =>
+            prev &&
+            prev.viewingFeeUgx === fresh.viewingFeeUgx &&
+            prev.viewingsPaused === fresh.viewingsPaused
+              ? prev
+              : prev
+                ? { ...prev, viewingFeeUgx: fresh.viewingFeeUgx, viewingsPaused: fresh.viewingsPaused }
+                : fresh,
+          );
+        })
+        .catch(() => {});
+    };
+    const timer = window.setInterval(sync, 8000);
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", sync);
+    };
+  }, [onViewingGate, token]);
 
   // Queries (maintenance) — poll so progress / assignee update in near real time
   useEffect(() => {
@@ -397,10 +454,33 @@ export default function RentPayPage({ token }: { token: string }) {
         setSubmitting(false);
         return;
       }
+      // Optional: pay only part of the ticked months (applied to the oldest month first).
+      let partial: number | undefined;
+      if (ctx.partialPaymentAllowed && amountMode === "partial") {
+        const parsed = parseInt(payAmount.replace(/,/g, ""), 10);
+        if (!payAmount.trim() || isNaN(parsed) || parsed <= 0) {
+          setFormError("Enter the amount you want to pay now");
+          setSubmitting(false);
+          return;
+        }
+        if (parsed > selectedTotal) {
+          setFormError(`Cannot exceed ${money(selectedTotal, ctx.currency)}`);
+          setSubmitting(false);
+          return;
+        }
+        if (parsed < selectedTotal) {
+          if (ctx.minPaymentAmount && parsed < ctx.minPaymentAmount) {
+            setFormError(`Minimum is ${money(ctx.minPaymentAmount, ctx.currency)}`);
+            setSubmitting(false);
+            return;
+          }
+          partial = parsed;
+        }
+      }
       try {
         const res = await rentPublicApi.initiatePayment(
           token,
-          { customerPhone: phone.trim(), periodLabels: selectedLabels },
+          { customerPhone: phone.trim(), periodLabels: selectedLabels, amount: partial },
           selectedUnit?.unitId ?? ctx.unitId ?? undefined,
           null,
         );
@@ -580,7 +660,8 @@ export default function RentPayPage({ token }: { token: string }) {
       return (
         <PropertyViewPayment
           propertyToken={token}
-          onPaymentSuccess={() => {
+          viewingFee={ctx.viewingFeeUgx ?? 5000}
+          paused={ctx.viewingsPaused === true}          onPaymentSuccess={() => {
             setHasPayedViewingFee(true);
             setShowPaymentGate(false);
           }}
@@ -620,6 +701,16 @@ export default function RentPayPage({ token }: { token: string }) {
   const isOverdue = sc === "OVERDUE";
   const unitLabel = selectedUnit?.unitNumber ?? ctx.unitNumber;
   const receipts = ctx.recentPayments ?? [];
+  // Everything paid across every rent cycle, and the date span of the current cycle (for receipts).
+  // Last day already covered by a paid cycle - paying forward starts after this.
+  const paidThrough = (ctx.coveredPeriods ?? [])
+    .filter((c) => !c.status || c.status === "PAID" || c.status === "WAIVED")
+    .map((c) => c.end)
+    .sort()
+    .pop() ?? null;
+  const totalPaidToDate = (ctx.coveredPeriods ?? []).reduce((a, c) => a + (c.amountPaid ?? 0), 0);
+  const cycleRange =
+    ctx.periodStart && ctx.dueDate ? ` – ` : null;
   const unseenReceiptCount = receipts.filter(
     (p) => p.transactionRef && !seenReceiptRefs.has(p.transactionRef),
   ).length
@@ -703,9 +794,9 @@ export default function RentPayPage({ token }: { token: string }) {
       {/* ── Topbar (matches restaurant customer app) ── */}
       <header className="rp-topbar">
         <div className="rp-brand">
-          <img src="/koddlylogo3.png" alt="" className="rp-brand-logo" />
+          <img src={logoSrc} alt="" className="rp-brand-logo" style={hasPropertyLogo ? { objectFit: "contain", borderRadius: 8 } : undefined} />
           <h1 className="rp-brand-text">
-            <span className="rp-brand-name">Koddly</span>
+            <span className="rp-brand-name">{hasPropertyLogo ? ctx.propertyName : "Koddly"}</span>
             <span className="rp-brand-biz">
               {ctx.tenantFirstName
                 ? `Hi, ${ctx.tenantFirstName}`
@@ -868,8 +959,8 @@ export default function RentPayPage({ token }: { token: string }) {
                 </div>
               </div>
 
-              {/* ── Due date info banner ── */}
-              {ctx.dueDate && (
+              {/* ── Due date info banner (the month picker already shows due dates) ── */}
+              {!monthsMode && ctx.dueDate && (
                 <div
                   style={{
                     display: "flex",
@@ -958,7 +1049,7 @@ export default function RentPayPage({ token }: { token: string }) {
               )}
 
               {/* ── This month's payment tracker ── */}
-              {payMode === "current" && totalRent > 0 && (
+              {!monthsMode && payMode === "current" && totalRent > 0 && (
                 <div className="rp-card" style={{ marginBottom: 14 }}>
                   <p className="rp-section-heading" style={{ marginBottom: 8 }}>
                     {ctx.periodLabel
@@ -1241,6 +1332,7 @@ export default function RentPayPage({ token }: { token: string }) {
                   <MonthsPicker
                     periods={periods}
                     lease={leaseInfo}
+                    paidThrough={paidThrough}
                     selected={selectedLabels}
                     currency={ctx.currency}
                     disabled={submitting}
@@ -1287,6 +1379,89 @@ export default function RentPayPage({ token }: { token: string }) {
                   )}
 
                   <form onSubmit={handlePay} noValidate>
+                    {monthsMode && ctx.partialPaymentAllowed && selectedLabels.length > 0 && selectedTotal > 0 && (
+                      <div className="rp-field" style={{ marginBottom: 14 }}>
+                        <span className="rp-label">How much to pay now</span>
+                        <div className="rp-amount-mode orange" style={{ marginBottom: 0 }}>
+                          <button
+                            type="button"
+                            className={amountMode === "full" ? "active" : ""}
+                            onClick={() => {
+                              setAmountMode("full");
+                              setPayAmount("");
+                              setFormError(null);
+                            }}
+                            disabled={submitting}
+                          >
+                            Full {money(selectedTotal, ctx.currency)}
+                          </button>
+                          <button
+                            type="button"
+                            className={amountMode === "partial" ? "active" : ""}
+                            onClick={() => {
+                              setAmountMode("partial");
+                              setFormError(null);
+                            }}
+                            disabled={submitting}
+                          >
+                            Pay part
+                          </button>
+                        </div>
+                        {amountMode === "partial" && (
+                          <>
+                            <input
+                              id="rp-amount"
+                              className="rp-input"
+                              type="number"
+                              inputMode="numeric"
+                              min={ctx.minPaymentAmount || 1}
+                              max={selectedTotal}
+                              value={payAmount}
+                              onChange={(e) => setPayAmount(e.target.value)}
+                              placeholder="Amount to pay now"
+                              disabled={submitting}
+                              style={{ marginTop: 10 }}
+                              autoFocus
+                            />
+                            <div className="rp-amount-chips orange">
+                              {[25, 50, 75].map((pct) => {
+                                const chip = Math.max(1, Math.floor((selectedTotal * pct) / 100));
+                                return (
+                                  <button
+                                    key={pct}
+                                    type="button"
+                                    className={payAmount === String(chip) ? "active" : ""}
+                                    onClick={() => setPayAmount(String(chip))}
+                                    disabled={submitting}
+                                  >
+                                    {pct}%
+                                  </button>
+                                );
+                              })}
+                            </div>
+                            {ctx.minPaymentAmount > 0 && (
+                              <span className="rp-hint">
+                                Minimum: {money(ctx.minPaymentAmount, ctx.currency)}
+                              </span>
+                            )}
+                            {(() => {
+                              const parsed = parseInt(payAmount.replace(/,/g, ""), 10);
+                              if (!payAmount.trim() || isNaN(parsed) || parsed <= 0) return null;
+                              const remain = Math.max(0, selectedTotal - parsed);
+                              return (
+                                <p className="rp-amount-remain">
+                                  {remain > 0 ? (
+                                    <>Still due after this: <strong>{money(remain, ctx.currency)}</strong></>
+                                  ) : (
+                                    <>This pays the selected months in full</>
+                                  )}
+                                </p>
+                              );
+                            })()}
+                          </>
+                        )}
+                      </div>
+                    )}
                     <div className="rp-field">
                       <label className="rp-label" htmlFor="rp-phone">
                         Mobile money number{" "}
@@ -1456,12 +1631,6 @@ export default function RentPayPage({ token }: { token: string }) {
                       <strong style={{ color: "var(--rp-text)" }}>
                         {ctx.ownerName}
                       </strong>
-                      {monthsMode && selectedLabels.length > 0 && (
-                        <>
-                          {" "}
-                          · {selectedLabels.map((l) => monthName(l)).join(", ")}
-                        </>
-                      )}
                       {!monthsMode &&
                         amountMode === "full" &&
                         payMode === "current" &&
@@ -1482,7 +1651,8 @@ export default function RentPayPage({ token }: { token: string }) {
                       type="submit"
                       disabled={
                         monthsMode
-                          ? submitting || !phone.trim() || selectedLabels.length === 0
+                          ? submitting || !phone.trim() || selectedLabels.length === 0 ||
+                            (amountMode === "partial" && ctx.partialPaymentAllowed && !payAmount.trim())
                           : submitting ||
                             !phone.trim() ||
                             (payMode === "current" && availableToPay <= 0) ||
@@ -1490,14 +1660,19 @@ export default function RentPayPage({ token }: { token: string }) {
                               payMode === "current" &&
                               !payAmount.trim())
                       }
-                      className={`rp-pay-btn${isOverdue ? " danger" : ""}`}
+                      className={`rp-pay-btn${isOverdue ? " danger" : monthsMode ? " orange" : ""}`}
                       style={{ marginTop: 0 }}
                     >
                       <CreditCard size={17} />
                       {submitting
                         ? "Starting…"
                         : monthsMode
-                          ? `Pay ${money(selectedTotal, ctx.currency)}`
+                          ? `Pay ${money(
+                              amountMode === "partial" && ctx.partialPaymentAllowed && parseInt(payAmount.replace(/,/g, ""), 10) > 0
+                                ? Math.min(selectedTotal, parseInt(payAmount.replace(/,/g, ""), 10))
+                                : selectedTotal,
+                              ctx.currency,
+                            )}`
                         : payMode === "ahead"
                           ? `Pay ahead ${money(ctx.totalRent ?? 0, ctx.currency)}`
                           : `Pay ${
@@ -1515,7 +1690,7 @@ export default function RentPayPage({ token }: { token: string }) {
                             }`}
                     </button>
                   </form>
-                  {periods.length > 0 && (!monthsMode || ctx.partialPaymentAllowed) && (
+                  {periods.length > 0 && !monthsMode && (
                     <button
                       type="button"
                       onClick={() => {
@@ -1631,35 +1806,16 @@ export default function RentPayPage({ token }: { token: string }) {
             <div>
               {pollStatus === "Completed" ? (
                 <>
-                  <RentReceiptPaper
-                    p={{
-                      id: 0,
-                      transactionRef: payResult.transactionRef,
-                      amount: payResult.amount,
-                      currency: payResult.currency,
-                      paymentMethod: "MOMO",
-                      status: "Completed",
-                      paidAt: new Date().toISOString(),
-                      failedAt: null,
-                      failureReason: null,
-                      createdAt: new Date().toISOString(),
-                    }}
-                    propertyName={ctx.propertyName}
-                    unitNumber={unitLabel}
-                    tenantName={ctx.tenantFirstName}
-                    ownerName={ctx.ownerName}
-                    period={
-                      payResult.periodLabels && payResult.periodLabels.length > 1
-                        ? payResult.periodLabels.map(monthName).join(", ")
-                        : payResult.periodLabel || ctx.periodLabel
-                    }
-                    // Multi-month payments span several charges, so the single-period
-                    // totals would be misleading on the receipt.
-                    totalRent={payResult.periodLabels && payResult.periodLabels.length > 1 ? null : ctx.totalRent}
-                    paidAmount={payResult.periodLabels && payResult.periodLabels.length > 1 ? null : ctx.paidAmount}
-                    balance={payResult.periodLabels && payResult.periodLabels.length > 1 ? null : ctx.balance}
-                  />
-                  <p
+                  <div className="rp-card rp-paid-ok">
+                    <div className="rp-paid-ok-icon"><CheckIcon size={28} strokeWidth={3} /></div>
+                    <h2>Payment successful</h2>
+                    <p className="rp-paid-ok-amount">{money(payResult.amount, payResult.currency)}</p>
+                    <p className="rp-paid-ok-for">
+                      {payResult.periodLabels && payResult.periodLabels.length > 1
+                        ? `${payResult.periodLabels.length} months: ${payResult.periodLabels.map(monthName).join(", ")}`
+                        : periodLabel(payResult.periodLabel || ctx.periodLabel || "")}
+                    </p>
+                  </div>                  <p
                     style={{
                       margin: "0 0 12px",
                       fontSize: 13,
@@ -1675,6 +1831,44 @@ export default function RentPayPage({ token }: { token: string }) {
                     type="button"
                     className="rp-pay-btn"
                     style={{ marginTop: 0 }}
+                    onClick={() => {
+                      const multi = !!payResult.periodLabels && payResult.periodLabels.length > 1;
+                      const now = new Date().toISOString();
+                      setLastReceipt({
+                        p: {
+                          id: 0,
+                          transactionRef: payResult.transactionRef,
+                          amount: payResult.amount,
+                          currency: payResult.currency,
+                          paymentMethod: "MOMO",
+                          status: "Completed",
+                          paidAt: now,
+                          failedAt: null,
+                          failureReason: null,
+                          createdAt: now,
+                        },
+                        period: multi
+                          ? payResult.periodLabels!.map(monthName).join(", ")
+                          : payResult.periodLabel || ctx.periodLabel,
+                        periodRange: multi ? null : cycleRange,
+                        totalRent: multi ? null : ctx.totalRent,
+                        balance: multi ? null : ctx.balance,
+                      });
+                      setSelectedReceiptRef(payResult.transactionRef);
+                      setPayPhase("form");
+                      setPayResult(null);
+                      setPayMode("current");
+                      setAmountMode("full");
+                      setPayAmount("");
+                      setTab("receipts");
+                    }}
+                  >
+                    View receipt
+                  </button>
+                  <button
+                    type="button"
+                    className="rp-pay-btn"
+                    style={{ marginTop: 10, background: "transparent", color: "var(--rp-blue)", border: "1.5px solid var(--rp-blue)" }}
                     onClick={() => {
                       setTab("home");
                       setPayPhase("form");
@@ -1818,9 +2012,9 @@ export default function RentPayPage({ token }: { token: string }) {
       {tab === "receipts" && (
         <div className="rp-section">
           {(() => {
-            const selected =
-              receipts.find((p) => p.transactionRef === selectedReceiptRef) ??
-              null;
+            const fromList = receipts.find((p) => p.transactionRef === selectedReceiptRef) ?? null;
+            const extra = lastReceipt && lastReceipt.p.transactionRef === selectedReceiptRef ? lastReceipt : null;
+            const selected = fromList ?? extra?.p ?? null;
             if (selected) {
               return (
                 <>
@@ -1833,14 +2027,16 @@ export default function RentPayPage({ token }: { token: string }) {
                   </button>
                   <RentReceiptPaper
                     p={selected}
+                    logoSrc={logoSrc}
                     propertyName={ctx.propertyName}
                     unitNumber={unitLabel}
                     tenantName={ctx.tenantFirstName}
                     ownerName={ctx.ownerName}
-                    period={ctx.periodLabel}
-                    totalRent={ctx.totalRent}
-                    paidAmount={ctx.paidAmount}
-                    balance={ctx.balance}
+                    period={extra ? extra.period : (selected.periodLabel ?? ctx.periodLabel)}
+                    periodRange={extra ? extra.periodRange : cycleRange}
+                    totalRent={extra ? extra.totalRent : ctx.totalRent}
+                    balance={extra ? extra.balance : ctx.balance}
+                    totalPaidToDate={Math.max(totalPaidToDate, selected.amount)}
                   />
                 </>
               );
@@ -1870,6 +2066,7 @@ export default function RentPayPage({ token }: { token: string }) {
                       <ReceiptCard
                         key={p.transactionRef}
                         p={p}
+                        logoSrc={logoSrc}
                         propertyName={ctx.propertyName}
                         onOpen={() => setSelectedReceiptRef(p.transactionRef)}
                       />
@@ -2069,10 +2266,12 @@ function receiptStamp(
 function ReceiptCard({
   p,
   propertyName,
+  logoSrc,
   onOpen,
 }: {
   p: PaymentSummary;
   propertyName: string;
+  logoSrc: string;
   onOpen: () => void;
 }) {
   const ok = p.status === "Completed";
@@ -2083,7 +2282,7 @@ function ReceiptCard({
     <button type="button" className="rp-receipt-card" onClick={onOpen}>
       <div className="rp-receipt-card-top">
         <div className="rp-receipt-card-brand">
-          <img src="/koddlylogo3.png" alt="" />
+          <img src={logoSrc} alt="" />
           <div>
             <strong>{propertyName}</strong>
             <span>{fmtDate(date)}</span>
@@ -2106,121 +2305,132 @@ function ReceiptCard({
 
 function RentReceiptPaper({
   p,
+  logoSrc,
   propertyName,
   unitNumber,
   tenantName,
   ownerName,
   period,
+  periodRange,
   totalRent,
-  paidAmount,
   balance,
+  totalPaidToDate,
 }: {
   p: PaymentSummary;
+  logoSrc: string;
   propertyName: string;
   unitNumber?: string | null;
   tenantName?: string | null;
   ownerName?: string | null;
   period?: string | null;
+  /** e.g. "5 Dec 2026 – 5 Jan 2027" */
+  periodRange?: string | null;
   totalRent?: number | null;
   paidAmount?: number | null;
   balance?: number | null;
+  /** Everything this tenant has paid so far across all rent cycles. */
+  totalPaidToDate?: number | null;
 }) {
   const stamp = receiptStamp(p, totalRent, balance);
-  const date = p.paidAt ?? p.createdAt;
-  // A single "YYYY-MM" label is formatted; multi-month text arrives pre-formatted.
+  const when = p.paidAt ?? p.createdAt;
   const periodText =
     period && /^\d{4}-\d{2}$/.test(period) ? periodLabel(period) : period || "—";
+  const receiptNo = p.transactionRef;
+  const dateTime = (() => {
+    try {
+      return new Date(when).toLocaleString([], {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+    } catch {
+      return fmtDate(when);
+    }
+  })();
+  const method = (() => {
+    const m = (p.paymentMethod || "").toUpperCase();
+    if (!m || m === "MOMO") return "Mobile Money";
+    if (m === "CASH") return "Cash";
+    if (m === "BANK") return "Bank transfer";
+    return p.paymentMethod;
+  })();
+  const isOk = p.status === "Completed";
+  const showTotals = totalRent != null && totalRent > 0;
+  const StatusIcon = isOk ? CheckIcon : p.status === "Failed" ? XIcon : ClockIcon;
+  const heading = isOk ? "Payment received" : p.status === "Failed" ? "Payment failed" : "Payment pending";
   return (
-    <div className="rp-receipt-paper">
-      <div className={`rp-receipt-stamp ${stamp.cls}`} aria-hidden="true">
-        {stamp.label}
-      </div>
-      <div className="rp-receipt-paper-head">
-        <img
-          src="/koddlylogo3.png"
-          alt=""
-          className="rp-receipt-paper-logo"
-        />
-        <div>
-          <p className="rp-receipt-paper-label">Rent receipt</p>
-          <h3>{propertyName}</h3>
-          <p>{fmtDate(date)}</p>
-        </div>
+    <div className={`rp-rc ${stamp.cls}`}>
+      <div className="rp-rc-top">
+        <img src={logoSrc} alt="" />
+        <span>Rent receipt</span>
       </div>
 
-      <div className="rp-receipt-paper-meta">
-        <div>
-          <span>Reference</span>
-          <strong>{p.transactionRef}</strong>
-        </div>
-        {tenantName ? (
-          <div>
-            <span>Tenant</span>
-            <strong>{tenantName}</strong>
-          </div>
-        ) : null}
-        {unitNumber ? (
-          <div>
-            <span>Unit</span>
-            <strong>{unitNumber}</strong>
-          </div>
-        ) : null}
-        {ownerName ? (
-          <div>
-            <span>Paid to</span>
-            <strong>{ownerName}</strong>
-          </div>
-        ) : null}
-        <div>
-          <span>Period</span>
-          <strong>{periodText}</strong>
-        </div>
-        <div>
-          <span>Method</span>
-          <strong>{p.paymentMethod || "Mobile Money"}</strong>
-        </div>
+      <div className={`rp-rc-stamp ${stamp.cls}`} aria-hidden="true">{stamp.label}</div>
+
+      <div className="rp-rc-hero">
+        <div className="rp-rc-icon"><StatusIcon size={26} strokeWidth={3} /></div>
+        <h3>{heading}</h3>
+        <p className="rp-rc-amount">
+          {p.amount.toLocaleString()} <span>{p.currency}</span>
+        </p>
+        <p className="rp-rc-when">{dateTime}</p>
       </div>
 
-      <div className="rp-receipt-lines">
-        <div className="rp-receipt-lines-head">
-          <span>Description</span>
-          <span>Amount</span>
+      <dl className="rp-rc-rows">
+        <div>
+          <dt>Paid by</dt>
+          <dd>{tenantName || "Tenant"}</dd>
         </div>
-        <div className="rp-receipt-line">
-          <span>
-            Rent payment
-            {periodText !== "—" ? ` · ${periodText}` : ""}
-          </span>
-          <strong>{money(p.amount, p.currency)}</strong>
+        <div>
+          <dt>Property</dt>
+          <dd>
+            {propertyName}
+            {unitNumber ? <small>Unit {unitNumber}</small> : null}
+          </dd>
         </div>
+        <div>
+          <dt>Rent for</dt>
+          <dd>
+            {periodText}
+            {periodRange ? <small>{periodRange}</small> : null}
+          </dd>
+        </div>
+        <div>
+          <dt>Method</dt>
+          <dd>{method}</dd>
+        </div>
+        <div>
+          <dt>Paid to</dt>
+          <dd>{ownerName || propertyName}</dd>
+        </div>
+      </dl>
+
+      <div className="rp-rc-total">
+        <span>Total paid</span>
+        <strong>{money(p.amount, p.currency)}</strong>
       </div>
 
-      <div className="rp-receipt-totals">
-        {totalRent != null && totalRent > 0 ? (
-          <div>
-            <span>Period rent</span>
-            <strong>{money(totalRent, p.currency)}</strong>
-          </div>
-        ) : null}
-        {paidAmount != null && paidAmount > 0 ? (
-          <div>
-            <span>Paid to date</span>
-            <strong>{money(paidAmount, p.currency)}</strong>
-          </div>
-        ) : null}
-        {balance != null && balance > 0 ? (
-          <div>
-            <span>Balance due</span>
-            <strong>{money(balance, p.currency)}</strong>
-          </div>
-        ) : null}
-        <div className="rp-receipt-grand">
-          <span>This payment</span>
-          <strong>{money(p.amount, p.currency)}</strong>
+      {(showTotals && balance != null) || (totalPaidToDate != null && totalPaidToDate > 0) ? (
+        <div className="rp-rc-notes">
+          {showTotals && balance != null ? (
+            <p className={balance > 0 ? "due" : "clear"}>
+              {balance > 0 ? `Balance remaining: ${money(balance, p.currency)}` : "Rent for this period is fully paid"}
+            </p>
+          ) : null}
+          {totalPaidToDate != null && totalPaidToDate > 0 ? (
+            <p>Total paid to date: {money(totalPaidToDate, p.currency)}</p>
+          ) : null}
         </div>
-      </div>
+      ) : null}
 
-      <p className="rp-receipt-footnote">REF · {p.transactionRef}</p>
+      <div className="rp-rc-foot">
+        <span className="rp-rc-ref">Ref {receiptNo}</span>
+        <button type="button" className="rp-rc-print" onClick={() => window.print()}>
+          <Printer size={14} /> Print / Save PDF
+        </button>
+      </div>
     </div>
   );
 }

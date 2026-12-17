@@ -5,6 +5,10 @@ import './PropertyViewPayment.css'
 
 interface PropertyViewPaymentProps {
   propertyToken: string
+  /** Viewing fee in whole UGX, set platform-wide in the admin console. */
+  viewingFee: number
+  /** Admin paused public viewings. */
+  paused?: boolean
   onPaymentSuccess: () => void
 }
 
@@ -51,13 +55,15 @@ function storePaymentSuccess(propertyToken: string): void {
 
 export default function PropertyViewPayment({
   propertyToken,
+  viewingFee,
+  paused = false,
   onPaymentSuccess,
 }: PropertyViewPaymentProps) {
   const [phone, setPhone] = useState('')
   const [phase, setPhase] = useState<PaymentPhase>('form')
   const [error, setError] = useState<string | null>(null)
 
-  const VIEWING_FEE = 5000
+  const feeLabel = `${viewingFee.toLocaleString('en-UG')} UGX`
 
   // Check if already paid on mount
   useEffect(() => {
@@ -147,12 +153,21 @@ export default function PropertyViewPayment({
           </div>
         </div>
 
+        {paused && (
+          <div className="pvp-card pvp-card-center">
+            <h2 className="pvp-status-title">Viewings paused</h2>
+            <p className="pvp-status-desc">
+              Viewings are paused for this property right now. Please check back later.
+            </p>
+          </div>
+        )}
+
         {/* Payment Form */}
-        {phase === 'form' && (
+        {!paused && phase === 'form' && (
           <div className="pvp-card">
             <div className="pvp-fee-banner">
               <p className="pvp-fee-label">Viewing Fee</p>
-              <p className="pvp-fee-amount">5,000 UGX</p>
+              <p className="pvp-fee-amount">{feeLabel}</p>
             </div>
 
             <p className="pvp-description">
@@ -190,7 +205,7 @@ export default function PropertyViewPayment({
                 className="pvp-btn pvp-btn-primary"
                 disabled={!phone.trim()}
               >
-                Pay 5,000 UGX to See Results
+                Pay {feeLabel} to See Results
               </button>
             </form>
           </div>
@@ -204,7 +219,7 @@ export default function PropertyViewPayment({
             </div>
             <h2 className="pvp-status-title">Processing Payment</h2>
             <p className="pvp-status-desc">
-              Check your phone for the mobile money prompt and approve the payment of 2,000 UGX
+              Check your phone for the mobile money prompt and approve the payment of {feeLabel}
             </p>
             <div className="pvp-phone-display">{phone}</div>
           </div>

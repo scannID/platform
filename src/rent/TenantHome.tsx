@@ -16,6 +16,13 @@ const sameDay = (a: Date, b: Date) => diffDays(a, b) === 0
 const fmt = (d: Date, o: Intl.DateTimeFormatOptions) => d.toLocaleDateString([], o)
 const money = (n: number, c: string) => `${n.toLocaleString()} ${c}`
 
+/** Add months keeping the day-of-month (clamped to the target month's length). */
+function addMonths(d: Date, n: number) {
+  const target = new Date(d.getFullYear(), d.getMonth() + n, 1)
+  const last = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate()
+  return new Date(target.getFullYear(), target.getMonth(), Math.min(d.getDate(), last))
+}
+
 function monthsBetween(a: Date, b: Date) {
   return (b.getFullYear() - a.getFullYear()) * 12 + (b.getMonth() - a.getMonth())
 }
@@ -101,6 +108,34 @@ export default function TenantHome({
       : diffDays(today, end)
 
   const isPaid = statusKey === 'paid'
+
+  // ── Once paid: real info about what comes next ───────────────────────────
+  // Rent is covered through the latest covered cycle end; the next payment is due on that
+  // date (rolled forward month by month if coverage has already lapsed, e.g. a late payment).
+  // The backend lists every rent cycle with its status. PAID / WAIVED cycles colour their days
+  // green; anything else is "unpaid" (red once due, orange while still awaiting payment).
+  // A cycle without a status (older payloads) is treated as paid.
+  const cycles = ctx.coveredPeriods ?? []
+  const isPaidCycle = (p: { status?: string | null }) =>
+    !p.status || p.status === 'PAID' || p.status === 'WAIVED'
+  const paidPeriods = cycles.filter(isPaidCycle)
+  const unpaidPeriods = cycles.filter((p) => !isPaidCycle(p))
+  const paidOnIso = paidPeriods
+    .map((p) => p.paidOn)
+    .filter((v): v is string => !!v)
+    .sort()
+    .pop() ?? null
+  const nextDue = (() => {
+    if (!isPaid) return null
+    const ends = paidPeriods.map((p) => startOfDay(new Date(p.end)))
+    if (ctx.dueDate) ends.push(startOfDay(new Date(ctx.dueDate)))
+    if (ends.length === 0) return null
+    let nd = ends.reduce((a, b) => (b.getTime() > a.getTime() ? b : a))
+    for (let i = 0; i < 24 && diffDays(today, nd) <= 0; i++) nd = addMonths(nd, 1)
+    return diffDays(today, nd) > 0 ? nd : null
+  })()
+  const nextDueDays = nextDue ? diffDays(today, nextDue) : null
+  const nextCycleStart = nextDue ? addMonths(nextDue, -1) : null
 
   // When a unit has a tenant but no charge has been generated yet (balance = null / 0
   // and status is not explicitly set), don't show an alarming "X days left" countdown.
@@ -201,11 +236,13 @@ export default function TenantHome({
   const R = 54
   const C = 2 * Math.PI * R
   const ringPct = isPaid
-    ? 1
-    : daysLeft == null
-      ? 0.5
-      : daysOverdue
-        ? 1
+    ? (nextDue && nextCycleStart
+        ? Math.min(1, Math.max(0, diffDays(nextCycleStart, today) / Math.max(1, diffDays(nextCycleStart, nextDue))))
+        : 1)
+    : statusKey === 'overdue' || daysOverdue
+      ? 1 // rent overdue: red has eaten all the green
+      : daysLeft == null
+        ? 0
         : ctx.leaseTermMonths != null && ctx.leaseTermMonths > 0 && ctx.leaseDaysRemaining != null
           ? Math.min(1, Math.max(0, 1 - daysLeft / Math.max(1, ctx.leaseTermMonths * 30)))
           : elapsed / totalDays
@@ -225,12 +262,17 @@ export default function TenantHome({
   const minOffset = moveIn
     ? (moveIn.getFullYear() - today.getFullYear()) * 12 + (moveIn.getMonth() - today.getMonth())
     : -120
-  const maxOffset = ctx.leaseEnd
-    ? (() => {
-        const end = startOfDay(new Date(ctx.leaseEnd))
-        return (end.getFullYear() - today.getFullYear()) * 12 + (end.getMonth() - today.getMonth())
-      })()
-    : 24
+  // The calendar stops at the due month (never beyond the lease end): at least the current month.
+  const monthsFromToday = (d: Date) =>
+    (d.getFullYear() - today.getFullYear()) * 12 + (d.getMonth() - today.getMonth())
+  const lastShownMonth = Math.max(
+    0,
+    // The calendar stops at the month the next rent falls due (not at every prepaid month).
+    nextDue ? monthsFromToday(nextDue) : ctx.dueDate ? monthsFromToday(startOfDay(new Date(ctx.dueDate))) : 0,
+  )
+  const leaseEndMonth = ctx.leaseEnd ? monthsFromToday(startOfDay(new Date(ctx.leaseEnd))) : null
+  const maxOffset = leaseEndMonth != null ? Math.min(lastShownMonth, Math.max(0, leaseEndMonth)) : lastShownMonth
+  // Open on the current month; the arrows go back as far as the move-in month.
   const [offset, setOffset] = useState(0)
   const clampedOffset = Math.min(maxOffset, Math.max(minOffset, offset))
   const view = new Date(today.getFullYear(), today.getMonth() + clampedOffset, 1)
@@ -247,7 +289,7 @@ export default function TenantHome({
   }
 
   function isPaidWindow(d: Date) {
-    const inPaidPeriod = (ctx.coveredPeriods ?? []).some((p) => {
+    const inPaidPeriod = paidPeriods.some((p) => {
       const ps = startOfDay(new Date(p.start))
       const pe = startOfDay(new Date(p.end))
       return diffDays(ps, d) >= 0 && diffDays(d, pe) >= 0
@@ -255,6 +297,34 @@ export default function TenantHome({
     if (inPaidPeriod) return true
     const inCycle = diffDays(start, d) >= 0 && diffDays(d, end) >= 0
     return inCycle && isPaid
+  }
+
+  // ── Overdue (red) days ───────────────────────────────────────────────────
+  // Every day rent has been due and unpaid is red with no tick. The run starts on the due
+  // date and ends the day before the payment came in (or today while still unpaid); the
+  // payment day itself starts the green box.
+  const dueDay = ctx.dueDate ? startOfDay(new Date(ctx.dueDate)) : null
+  const openOverdue = !isPaid && !hasNoCharge && dueDay != null && diffDays(dueDay, today) >= 0
+  const paidDays = paidPeriods
+    .filter((p) => p.paidOn)
+    .map((p) => ({ due: startOfDay(new Date(p.end)), paid: startOfDay(new Date(p.paidOn as string)) }))
+
+  /** 'open' = still unpaid (red, no tick); 'paid' = was late but has since been paid (red + tick). */
+  function lateKind(d: Date): 'open' | 'paid' | null {
+    if (openOverdue && dueDay && diffDays(dueDay, d) >= 0 && diffDays(d, today) >= 0) return 'open'
+    // Any earlier cycle still unpaid: every day since its due date is red, up to today.
+    if (
+      diffDays(d, today) >= 0 &&
+      unpaidPeriods.some((p) => diffDays(startOfDay(new Date(p.end)), d) >= 0)
+    ) return 'open'
+    const settled = paidDays.some(
+      (p) => diffDays(p.due, p.paid) > 0 && diffDays(p.due, d) >= 0 && diffDays(d, p.paid) > 0,
+    )
+    return settled ? 'paid' : null
+  }
+
+  function isPaymentDay(d: Date) {
+    return paidDays.some((p) => diffDays(p.due, p.paid) > 0 && sameDay(p.paid, d))
   }
 
   return (
@@ -273,7 +343,7 @@ export default function TenantHome({
             role="img"
             aria-label={
               isPaid
-                ? 'Rent fully paid'
+                ? (nextDueDays != null ? `Rent paid, ${nextDueDays} days until next due` : 'Rent fully paid')
                 : daysLeft == null
                   ? 'Active tenancy'
                   : daysOverdue
@@ -282,22 +352,40 @@ export default function TenantHome({
             }
           >
             <svg viewBox="0 0 128 128">
-              <circle className="th-ring-bg" cx="64" cy="64" r={R} />
+              <defs>
+                <linearGradient id="th-grad-green" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stopColor="#6ee7b7" />
+                  <stop offset="100%" stopColor="#059669" />
+                </linearGradient>
+                <linearGradient id="th-grad-red" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stopColor="#fca5a5" />
+                  <stop offset="100%" stopColor="#dc2626" />
+                </linearGradient>
+              </defs>
+              <circle className="th-ring-disc" cx="64" cy="64" r="46" />
+              <circle className="th-ring-ticks" cx="64" cy="64" r="61" />
+              {/* Red is the full track; green sits on top and shrinks as the days pass, so red
+                  "eats" the green. Overdue = all red; freshly paid = mostly green again. */}
               <circle
-                className="th-ring-fg" cx="64" cy="64" r={R}
-                strokeDasharray={C} strokeDashoffset={C * (1 - ringPct)}
+                className={ringPct >= 1 ? 'th-ring-red full' : 'th-ring-red'} cx="64" cy="64" r={R}
+                transform="rotate(-90 64 64)"
+              />
+              <circle
+                className="th-ring-green" cx="64" cy="64" r={R}
+                strokeDasharray={`${Math.max(0, C * (1 - ringPct))} ${C}`}
+                style={{ visibility: ringPct >= 0.995 ? 'hidden' : 'visible' }}
                 transform="rotate(-90 64 64)"
               />
             </svg>
             <div className="th-ring-label">
               {isPaid
-                ? <strong>✓</strong>
+                ? <strong>{nextDueDays != null ? nextDueDays : '✓'}</strong>
                 : daysLeft == null
                   ? <strong>—</strong>
                   : <strong>{Math.abs(daysLeft)}</strong>}
               <span>
                 {isPaid
-                  ? 'all paid'
+                  ? (nextDueDays != null ? (nextDueDays === 1 ? 'day to next due' : 'days to next due') : 'all paid')
                   : daysLeft == null
                     ? 'active'
                     : daysOverdue
@@ -313,7 +401,9 @@ export default function TenantHome({
             <span className="th-k">{isPaid ? 'Rent paid' : 'Balance due'}</span>
             <span className="th-amount">{money(isPaid ? totalRent : balance, ctx.currency)}</span>
             <span className="th-sub">
-              {fmt(start, { day: 'numeric', month: 'short' })} → {fmt(end, { day: 'numeric', month: 'short', year: 'numeric' })}
+              {isPaid && paidOnIso
+                ? `Paid ${fmt(new Date(paidOnIso), { day: 'numeric', month: 'short', year: 'numeric' })}`
+                : `${fmt(start, { day: 'numeric', month: 'short' })} → ${fmt(end, { day: 'numeric', month: 'short', year: 'numeric' })}`}
             </span>
             {(ctx.unitNumber || ctx.propertyName) && (
               <span className="th-sub th-hero-place">
@@ -398,11 +488,11 @@ export default function TenantHome({
               <strong>{lateFeeLabel}</strong>
             </div>
           )}
-          {ctx.dueDate && (
+          {(nextDue || ctx.dueDate) && (
             <div className="th-hero-meta-row">
               <span>Next due</span>
               <strong className={effectiveRemaining != null && effectiveRemaining <= 5 && !isPaid ? 'warn' : undefined}>
-                {fmt(new Date(ctx.dueDate), { day: 'numeric', month: 'short', year: 'numeric' })}
+                {fmt(nextDue ?? new Date(ctx.dueDate as string), { day: 'numeric', month: 'short', year: 'numeric' })}
               </strong>
             </div>
           )}
@@ -478,35 +568,45 @@ export default function TenantHome({
           {cells.map((d, i) => {
             if (!d) return <span key={i} />
             const beforeMoveIn = moveIn ? diffDays(d, moveIn) > 0 : false
-            const inCycle = !beforeMoveIn && diffDays(start, d) >= 0 && diffDays(d, end) >= 0
-            // Green tick only for days the tenant has already lived (move-in → today),
-            // inside a paid window — never future prepaid days.
-            const livedTick = !beforeMoveIn && isLivedDay(d) && isPaidWindow(d)
-            const past = inCycle && !livedTick && diffDays(d, today) > 0
+            // Every day since move-in is exactly one of: green (lived & fine), red (due & unpaid) or
+            // white (not slept in yet). Ticks only appear on days already lived, never on future prepaid days.
+            const lateK = beforeMoveIn ? null : lateKind(d)
+            const late = lateK != null
+            const payDay = !beforeMoveIn && isPaymentDay(d)
+            // Red due days get an animated border. They are ticked only once paid; still-unpaid
+            // ones stay un-ticked. The payment day starts the green box.
+            const lateTick = lateK === 'paid' && isLivedDay(d)
+            // Only days already slept in get colour (green or red). Future days stay plain white.
+            const lived = !beforeMoveIn && isLivedDay(d)
+            const future = !beforeMoveIn && !lived
+            const paidWin = lived && !late
+            const showTick = (paidWin && (isPaidWindow(d) || payDay)) || lateTick
             const cls = [
               'th-day',
               beforeMoveIn && 'muted',
-              inCycle && 'in',
-              past && 'past',
-              livedTick && 'covered',
+              paidWin && 'covered',
+              future && 'future',
+              late && 'late',
+              lateK === 'paid' && 'late-paid',
+              payDay && 'pay-day',
               sameDay(d, today) && 'today',
-              !beforeMoveIn && sameDay(d, start) && 'start',
-              !beforeMoveIn && sameDay(d, end) && 'due',
+              lived && sameDay(d, start) && 'start',
+              lived && sameDay(d, end) && 'due',
             ].filter(Boolean).join(' ')
             return (
               <span key={i} className={cls}>
                 {d.getDate()}
-                {livedTick && <Check className="th-day-check" size={10} strokeWidth={3} aria-hidden />}
+                {showTick && <Check className="th-day-check" size={10} strokeWidth={3} aria-hidden />}
               </span>
             )
           })}
         </div>
 
         <div className="th-legend">
-          <span><i className="lg start" />Cycle starts</span>
+          <span><i className="lg covered" />Paid</span>
+          <span><i className="lg late" />Overdue</span>
+          <span><i className="lg future" />Not yet</span>
           <span><i className="lg today" />Today</span>
-          <span><i className="lg due" />Rent due</span>
-          <span><i className="lg covered" />Days lived</span>
         </div>
       </section>
 

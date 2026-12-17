@@ -25,7 +25,7 @@ import java.util.Set;
 public class AdminConfigService {
 
     public static final Set<String> SECTIONS = Set.of(
-        "platform", "auth", "payments", "orders", "qr", "notifications", "features", "ticketing"
+        "platform", "auth", "payments", "orders", "qr", "notifications", "features", "ticketing", "viewings"
     );
 
     private static final String DANGER_ZONE_REDACTED = "***";
@@ -97,6 +97,11 @@ public class AdminConfigService {
             "promoMaxActivePerPhone", 10,
             // Max days a promotion stays active after payment
             "promoMaxDays", 30
+        ),
+        "viewings", Map.of(
+            // Public property-QR viewing flow (platform-wide). Fee in whole UGX; 0 = default 5,000.
+            "viewingFeeUgx", 5000,
+            "viewingsPaused", false
         )
     );
 

@@ -19,6 +19,22 @@ public class AdminConfigDtos {
         Map<String, Object> config
     ) {}
 
+    public record ConfigAccessStatus(
+        boolean passwordSet,
+        boolean superAdmin,
+        boolean unlocked
+    ) {}
+
+    public record ConfigUnlockResponse(
+        String token,
+        String expiresAt
+    ) {}
+
+    public record ConfigPasswordRequest(
+        String currentPassword,
+        String password
+    ) {}
+
     public record ActionResult(
         boolean success,
         String action,

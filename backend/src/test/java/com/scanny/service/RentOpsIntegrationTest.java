@@ -46,6 +46,7 @@ class RentOpsIntegrationTest {
     @Autowired private RentAccountService accountService;
     @Autowired private RentMaintenanceService maintenanceService;
     @Autowired private PropertyViewPaymentService viewPaymentService;
+    @Autowired private AdminConfigService adminConfigService;
 
     @MockitoBean private KeycloakAdminService keycloakAdminService;
 
@@ -196,14 +197,21 @@ class RentOpsIntegrationTest {
         assertEquals("SCHEDULED", lead2.get("status").asText());
         assertEquals(1, ok(call(get(BASE + "/properties/" + pid + "/viewing-leads"), null), 200).size());
 
-        // pause viewings + fee
+        // Public viewings (pause + fee) are system settings (admin console only):
+        // a manager update must not change them.
         JsonNode updated = ok(call(post(BASE + "/properties/" + pid + "/update"),
                 java.util.Map.of("viewingsPaused", true, "viewingFeeUgx", 7000)), 200);
-        assertTrue(updated.get("viewingsPaused").asBoolean());
-        assertEquals(7000, updated.get("viewingFeeUgx").asLong());
+        assertFalse(updated.get("viewingsPaused").asBoolean());
+        assertEquals(5000, updated.get("viewingFeeUgx").asLong());
+        // Admin pauses viewings platform-wide (admin console Configs > Public Viewings).
+        adminConfigService.updateSection("viewings",
+                new java.util.HashMap<>(java.util.Map.of("viewingsPaused", true, "viewingFeeUgx", 7000)), "test");
         ApiException paused = assertThrows(ApiException.class, () -> viewPaymentService.initiatePayment(
                 prop.get("qrToken").asText(), new RentDtos.InitiatePropertyViewPaymentRequest("0700555666")));
         assertEquals(400, paused.getStatus());
+        // Resume + restore default fee so other tests are unaffected.
+        adminConfigService.updateSection("viewings",
+                new java.util.HashMap<>(java.util.Map.of("viewingsPaused", false, "viewingFeeUgx", 5000)), "test");
 
         // maintenance kanban
         var req = maintenanceService.submitMaintenanceRequest(unit.get("qrToken").asText(),

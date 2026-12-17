@@ -86,7 +86,8 @@ public class RentPaymentService {
             PaymentGatewayService paymentGatewayService,
             OutboxService outboxService,
             AuditService auditService,
-            AccountingEventPublisher accountingEventPublisher) {
+            AccountingEventPublisher accountingEventPublisher,
+            ViewingConfigService viewingConfigService) {
         this.paymentRepository          = paymentRepository;
         this.chargeRepository           = chargeRepository;
         this.unitRepository             = unitRepository;
@@ -100,7 +101,10 @@ public class RentPaymentService {
         this.outboxService = outboxService;
         this.auditService              = auditService;
         this.accountingEventPublisher  = accountingEventPublisher;
+        this.viewingConfigService = viewingConfigService;
     }
+
+    private final ViewingConfigService viewingConfigService;
 
     @org.springframework.beans.factory.annotation.Autowired
     private com.scanny.repository.PaymentIntentRepository paymentIntentRepository;
@@ -131,6 +135,13 @@ public class RentPaymentService {
     }
 
     // ── Resolve pay context ───────────────────────────────────────────────────
+
+    /** The property logo (data URL or https URL) for a pay token, or null when none is set. */
+    @Transactional(readOnly = true)
+    public String logoForToken(String token) {
+        String propertyId = resolvePayContext(token).propertyId();
+        return propertyService.requireProperty(propertyId).getLogoUrl();
+    }
 
     /**
      * Resolves a token (property QR, unit QR, or tenant pay token) into the
@@ -250,7 +261,8 @@ public class RentPaymentService {
                 prop.isPartialPaymentAllowed(), prop.getMinPaymentAmount(),
                 recent,
                 covered,
-                List.of());
+                List.of(),
+                viewingConfigService.read().feeUgx(), viewingConfigService.read().paused());
     }
 
     private RentDtos.TenantPayContext buildUnitContext(RentUnit unit) {
@@ -340,7 +352,8 @@ public class RentPaymentService {
                 prop.isPartialPaymentAllowed(), prop.getMinPaymentAmount(),
                 recent,
                 covered,
-                List.of());
+                List.of(),
+                viewingConfigService.read().feeUgx(), viewingConfigService.read().paused());
     }
 
     private RentDtos.TenantPayContext buildPropertyContext(RentProperty prop) {
@@ -368,7 +381,8 @@ public class RentPaymentService {
                 prop.getLateFeeType(), prop.getLateFeeAmount(),
                 prop.getGracePeriodDays(), prop.getOverdueAfterDays(),
                 prop.isPartialPaymentAllowed(), prop.getMinPaymentAmount(),
-                List.of(), List.of(), options);
+                List.of(), List.of(), options,
+                viewingConfigService.read().feeUgx(), viewingConfigService.read().paused());
     }
 
     /** Live deposit ledger for tenant/unit pay pages (no manager identity exposed). */
@@ -537,7 +551,7 @@ public class RentPaymentService {
     // ── Multi-period payments (arrears + advance months) ──────────────────────
 
     /** How many future months a tenant may pay ahead of the current cycle. */
-    static final int MAX_ADVANCE_MONTHS = 2;
+    static final int MAX_ADVANCE_MONTHS = 12;
 
     /** One payable rent period; {@code charge} is null until the first payment creates it. */
     private record PeriodPlan(
@@ -719,17 +733,37 @@ public class RentPaymentService {
             }
         }
 
+        // Optional custom amount: pay only part of the selected months, oldest month first.
+        // Null means pay every selected month in full.
+        long selectedAvailable = 0;
+        for (int i = 0; i < wanted.size(); i++) selectedAvailable += plans.get(i).available();
+        Long customAmount = req.amount();
+        if (customAmount != null && customAmount >= selectedAvailable) customAmount = null; // same as paying in full
+        if (customAmount != null) {
+            if (!property.isPartialPaymentAllowed()) {
+                throw new ApiException(400,
+                        "Partial payments are not allowed for this property. "
+                        + "Please pay the full " + selectedAvailable + " " + property.getCurrency());
+            }
+            long minAmount = property.getMinPaymentAmount();
+            if (minAmount > 0 && customAmount < minAmount) {
+                throw new ApiException(400, "Minimum payment is " + minAmount + " " + property.getCurrency());
+            }
+        }
+        long remainingToAllocate = customAmount != null ? customAmount : Long.MAX_VALUE;
+        List<String> touched = new java.util.ArrayList<>();
+
         var leaseOpt = leaseService.findRenewableLeaseForTenant(tenant.getId());
         String baseRef = generateTransactionRef();
         List<RentPayment> payments = new java.util.ArrayList<>();
         long total = 0;
         for (int i = 0; i < wanted.size(); i++) {
-            PeriodPlan plan = plans.get(i);
-            RentCharge charge = plan.charge() != null
+            if (remainingToAllocate <= 0) break; // custom amount already fully allocated
+            PeriodPlan plan = plans.get(i);            RentCharge charge = plan.charge() != null
                     ? chargeRepository.findByIdForUpdate(plan.charge().getId())
                             .orElseThrow(() -> new ApiException(404, "Charge not found"))
                     : createPeriodCharge(unit, tenant, plan, leaseOpt.orElse(null));
-            long amount = charge.getAvailableToPay(); // outstanding − pending, re-read under lock
+            long amount = Math.min(charge.getAvailableToPay(), remainingToAllocate); // outstanding − pending, re-read under lock
             if (amount <= 0) {
                 throw new ApiException(400, "A payment for " + plan.label() + " is already in progress.");
             }
@@ -746,9 +780,11 @@ public class RentPaymentService {
             paymentRepository.save(payment);
             payments.add(payment);
             total += amount;
+            touched.add(plan.label());
+            if (customAmount != null) remainingToAllocate -= amount;
         }
 
-        String periods = String.join(", ", wanted);
+        String periods = String.join(", ", touched);
         PaymentDtos.InitiateResponse gatewayResponse;
         try {
             gatewayResponse = paymentGatewayService.initiate(new PaymentDtos.InitiateRequest(
@@ -782,7 +818,7 @@ public class RentPaymentService {
                 total,
                 property.getCurrency(),
                 periods,
-                wanted);
+                touched);
     }
 
     /** Creates the charge row for a period that hasn't been billed yet (advance months). */

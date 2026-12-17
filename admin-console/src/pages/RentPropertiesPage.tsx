@@ -93,8 +93,8 @@ export default function RentPropertiesPage() {
   const [feeSaving, setFeeSaving]       = useState(false)
   const [feeForm, setFeeForm]           = useState({
     lateFeeType: 'NONE',
-    lateFeeAmount: '0',
-    platformFeeOverride: '0',
+    lateFeeAmount: '',
+    platformFeeOverride: '',
   })
 
   // ── QR copy ───────────────────────────────────────────────────────────────
@@ -137,8 +137,8 @@ export default function RentPropertiesPage() {
         setDetail(d)
         setFeeForm({
           lateFeeType: d.property.lateFeeType ?? 'NONE',
-          lateFeeAmount: String(d.property.lateFeeAmount ?? 0),
-          platformFeeOverride: String(d.property.platformFeeOverride ?? 0),
+          lateFeeAmount: d.property.lateFeeAmount ? String(d.property.lateFeeAmount) : '',
+          platformFeeOverride: d.property.platformFeeOverride ? String(d.property.platformFeeOverride) : '',
         })
       })
       .catch((err) => toast.error(err instanceof Error ? err.message : 'Failed to load property'))
@@ -445,10 +445,10 @@ export default function RentPropertiesPage() {
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                           <Input
                             type="number" min={0} step={feeForm.lateFeeType === 'PERCENT' ? 0.01 : 1000}
-                            value={feeForm.lateFeeType === 'PERCENT' ? (Number(feeForm.lateFeeAmount) / 100).toFixed(2) : feeForm.lateFeeAmount}
+                            value={feeForm.lateFeeType === 'PERCENT' && feeForm.lateFeeAmount ? (Number(feeForm.lateFeeAmount) / 100).toFixed(2) : feeForm.lateFeeAmount}
                             onChange={(e) => {
                               const raw = Number(e.target.value) || 0
-                              setFeeForm((f) => ({ ...f, lateFeeAmount: String(f.lateFeeType === 'PERCENT' ? Math.round(raw * 100) : Math.round(raw)) }))
+                              setFeeForm((f) => ({ ...f, lateFeeAmount: raw ? String(f.lateFeeType === 'PERCENT' ? Math.round(raw * 100) : Math.round(raw)) : '' }))
                             }}
                             className="h-9 text-sm w-40"
                             aria-label={feeForm.lateFeeType === 'FLAT' ? 'Late fee amount (UGX)' : 'Late fee percentage (e.g. 5.00 for 5%)'}

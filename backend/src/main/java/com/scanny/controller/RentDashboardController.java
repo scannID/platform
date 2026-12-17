@@ -762,6 +762,31 @@ public class RentDashboardController {
     }
 
     /** Change a member's role, or pass {@code active=false} to revoke them. */
+    // ── Property logo (shown on the tenant pay page and receipts) ─────────────
+
+    @GetMapping("/properties/{propertyId}/logo")
+    public java.util.Map<String, String> getLogo(
+            @AuthenticationPrincipal Jwt jwt,
+            @RequestHeader(value = ACCESS_KEY_HEADER, required = false) String accessKey,
+            @PathVariable String propertyId) {
+        RentAccount account = resolveAccount(jwt, accessKey);
+        RentProperty property = propertyService.requireProperty(propertyId);
+        propertyService.requireManagerAccess(account, property);
+        return java.util.Collections.singletonMap("logoUrl", property.getLogoUrl());
+    }
+
+    @PostMapping("/properties/{propertyId}/logo")
+    public java.util.Map<String, String> setLogo(
+            @AuthenticationPrincipal Jwt jwt,
+            @RequestHeader(value = ACCESS_KEY_HEADER, required = false) String accessKey,
+            @PathVariable String propertyId,
+            @RequestBody java.util.Map<String, String> body) {
+        RentAccount account = resolveAccount(jwt, accessKey);
+        propertyService.requireManagerAccess(account, propertyService.requireProperty(propertyId));
+        propertyService.setLogo(propertyId, body.get("logoUrl"));
+        return java.util.Collections.singletonMap("logoUrl", propertyService.requireProperty(propertyId).getLogoUrl());
+    }
+
     @PatchMapping("/properties/{propertyId}/access")
     public RentDtos.PropertyAccessResponse updateAccess(
             @AuthenticationPrincipal Jwt jwt,

@@ -74,6 +74,10 @@ public class RentProperty {
     @Column(name = "partial_payment_allowed", nullable = false)
     private boolean partialPaymentAllowed = true;
 
+    /** Optional logo (uploaded image as a data URL, or an https URL) shown on the tenant pay page and receipts. */
+    @Column(name = "logo_url", columnDefinition = "TEXT")
+    private String logoUrl;
+
     // ── Late fee ──────────────────────────────────────────────────────────────
 
     /**
@@ -185,6 +189,9 @@ public class RentProperty {
 
     public String getTimezone()                  { return timezone; }
     public void setTimezone(String tz)           { this.timezone = tz != null && !tz.isBlank() ? tz : "Africa/Kampala"; }
+
+    public String getLogoUrl()                   { return logoUrl; }
+    public void setLogoUrl(String u)             { this.logoUrl = u; }
 
     public boolean isPartialPaymentAllowed()     { return partialPaymentAllowed; }
     public void setPartialPaymentAllowed(boolean b) { this.partialPaymentAllowed = b; }

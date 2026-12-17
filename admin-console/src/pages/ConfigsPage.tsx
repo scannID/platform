@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+﻿import { useCallback, useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { Lock, ShieldAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -20,10 +20,7 @@ import {
 import { LoadingSpinner } from '@/components/LoadingSpinner'
 import { useConfigs } from '@/hooks/usePlatform'
 import { configsApi } from '@/api/services'
-import type { ConfigAction, ConfigMap, ConfigSection } from '@/api/types'
-
-// ── Config access password (first gate) ──────────────────────────────────────
-const CONFIG_ACCESS_PASSWORD = 'bauza'
+import type { ConfigAccessStatus, ConfigAction, ConfigMap, ConfigSection } from '@/api/types'
 
 function asString(value: unknown, fallback = ''): string {
   if (value === null || value === undefined) return fallback
@@ -57,27 +54,16 @@ const DANGER_ACTIONS: Array<{ action: ConfigAction; title: string; desc: string 
   { action: 'reset-platform', title: 'Reset platform', desc: 'Restore config factory defaults (business data kept)' },
 ]
 
-export default function ConfigsPage() {
+function ConfigsContent({ superAdmin, onLock }: { superAdmin: boolean; onLock: () => void }) {
   const { configs, loading, error, saving, updateSection, runAction, refresh } = useConfigs()
+
+  // Unlock token expired / revoked server-side -> back to the password screen.
+  useEffect(() => {
+    if (error && /locked/i.test(error)) onLock()
+  }, [error, onLock])
   const [draft, setDraft] = useState<Record<ConfigSection, ConfigMap> | null>(null)
   const [saved, setSaved] = useState<string | null>(null)
   const [actionMessage, setActionMessage] = useState<string | null>(null)
-
-  // ── Config access gate (first layer — password "bauza") ──────────────────
-  const [configUnlocked, setConfigUnlocked] = useState(false)
-  const [accessPassword, setAccessPassword] = useState('')
-  const [accessError, setAccessError] = useState(false)
-
-  function tryUnlock(e: React.FormEvent) {
-    e.preventDefault()
-    if (accessPassword === CONFIG_ACCESS_PASSWORD) {
-      setConfigUnlocked(true)
-      setAccessError(false)
-    } else {
-      setAccessError(true)
-      setAccessPassword('')
-    }
-  }
 
   // ── Danger zone single-dialog state (second layer — server-verified) ──────
   const [dangerAction, setDangerAction] = useState<(typeof DANGER_ACTIONS)[number] | null>(null)
@@ -157,6 +143,7 @@ export default function ConfigsPage() {
         notifications: { ...configs.notifications },
         features: { ...configs.features },
         ticketing: { ...(configs.ticketing ?? {}) },
+        viewings: { ...(configs.viewings ?? {}) },
       })
     }
   }, [configs])
@@ -217,39 +204,6 @@ export default function ConfigsPage() {
 
   if (!draft) return null
 
-  // ── Config access gate (first layer) ──────────────────────────────────────
-  if (!configUnlocked) {
-    return (
-      <div style={{ display: 'flex', justifyContent: 'center', paddingTop: '10vh' }}>
-        <div className="admin-card" style={{ maxWidth: 400, width: '100%', padding: '32px 28px' }}>
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14, marginBottom: 20 }}>
-            <div style={{ width: 48, height: 48, borderRadius: 12, background: 'var(--muted)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <Lock size={22} style={{ color: 'var(--muted-foreground)' }} />
-            </div>
-            <div style={{ textAlign: 'center' }}>
-              <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>Access Locked</h3>
-              <p style={{ margin: '4px 0 0', fontSize: 13, color: 'var(--muted-foreground)' }}>Enter the config access password to continue</p>
-            </div>
-          </div>
-          <form onSubmit={tryUnlock} style={{ display: 'grid', gap: 12 }}>
-            <Input
-              type="password"
-              value={accessPassword}
-              onChange={(e) => { setAccessPassword(e.target.value); setAccessError(false) }}
-              aria-label="Password"
-              autoFocus
-              style={{ borderColor: accessError ? 'var(--destructive)' : undefined, height: 40 }}
-            />
-            {accessError && (
-              <p style={{ margin: 0, fontSize: 12, color: 'var(--destructive)' }}>Incorrect password. Try again.</p>
-            )}
-            <Button type="submit" className="w-full">Unlock</Button>
-          </form>
-        </div>
-      </div>
-    )
-  }
-
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
       {actionMessage && (
@@ -257,6 +211,8 @@ export default function ConfigsPage() {
           <p style={{ margin: 0, fontSize: 13 }}>{actionMessage}</p>
         </div>
       )}
+
+      <ConfigAccessCard superAdmin={superAdmin} onLock={onLock} />
 
       {/* ── Row 1: Platform + Auth ── */}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
@@ -532,6 +488,48 @@ export default function ConfigsPage() {
         </div>
       </div>
 
+      {/* ── Public Viewings (property QR scan) ── */}
+      <div className="admin-card">
+        <div className="admin-card-header">
+          <div>
+            <h3>Public Viewings</h3>
+            <p>Paid viewing flow shown when a prospect scans a property QR — applies to all properties</p>
+          </div>
+          {saved === 'viewings' && <Badge variant="secondary" className="bg-emerald-50 text-emerald-700">Saved</Badge>}
+        </div>
+        <div style={{ padding: '18px 20px', display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <div>
+              <p style={{ margin: 0, fontSize: 13, fontWeight: 500, color: 'var(--foreground)' }}>Pause public viewings</p>
+              <p style={{ margin: '2px 0 0', fontSize: 12, color: 'var(--muted-foreground)' }}>
+                Stops prospects from paying the viewing fee and seeing vacant units
+              </p>
+            </div>
+            <Switch
+              checked={asBool(draft.viewings?.viewingsPaused)}
+              onCheckedChange={(v) => setField('viewings', 'viewingsPaused', v)}
+            />
+          </div>
+          <Separator />
+          <div style={{ display: 'grid', gap: 6, maxWidth: 280 }}>
+            <Label>Viewing fee (UGX)</Label>
+            <Input
+              type="number"
+              min={0}
+              step={1}
+              value={asNumber(draft.viewings?.viewingFeeUgx) ? String(asNumber(draft.viewings?.viewingFeeUgx)) : ''}
+              placeholder="5000"
+              onChange={(e) => setField('viewings', 'viewingFeeUgx', Math.max(0, Math.round(Number(e.target.value)) || 0))}
+              aria-label="Viewing fee (UGX)"
+            />
+            <p style={{ margin: 0, fontSize: 11, color: 'var(--muted-foreground)' }}>Blank = default 5,000 UGX</p>
+          </div>
+          <Button size="sm" className="w-fit" disabled={saving === 'viewings'} onClick={() => save('viewings')}>
+            {saving === 'viewings' ? 'Saving…' : 'Save'}
+          </Button>
+        </div>
+      </div>
+
       {/* ── System Busy Mode ── */}
       <div className="admin-card" style={{ borderColor: systemBusy ? 'oklch(from var(--destructive) l c h / 60%)' : undefined }}>
         <div className="admin-card-header">
@@ -693,6 +691,209 @@ export default function ConfigsPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+    </div>
+  )
+}
+
+
+// ── Access card (lock now / super-admin password management) ─────────────────
+
+function ConfigAccessCard({ superAdmin, onLock }: { superAdmin: boolean; onLock: () => void }) {
+  const [open, setOpen] = useState(false)
+  const [current, setCurrent] = useState('')
+  const [next, setNext] = useState('')
+  const [confirm, setConfirm] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault()
+    if (next !== confirm) {
+      setErr('New passwords do not match.')
+      return
+    }
+    setBusy(true)
+    setErr(null)
+    try {
+      await configsApi.changePassword(current, next)
+      toast.success('Config password changed')
+      setCurrent('')
+      setNext('')
+      setConfirm('')
+      setOpen(false)
+    } catch (e2) {
+      setErr(e2 instanceof Error ? e2.message : 'Could not change password')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="admin-card">
+      <div className="admin-card-header">
+        <div>
+          <h3>Config access</h3>
+          <p>Configs are protected by a server-side password. The session locks automatically after 30 minutes.</p>
+        </div>
+        <div style={{ display: 'flex', gap: 8 }}>
+          {superAdmin && (
+            <Button size="sm" variant="outline" onClick={() => setOpen((v) => !v)}>
+              {open ? 'Cancel' : 'Change password'}
+            </Button>
+          )}
+          <Button size="sm" variant="outline" onClick={onLock}>
+            <Lock size={14} style={{ marginRight: 6 }} />
+            Lock now
+          </Button>
+        </div>
+      </div>
+      {superAdmin && open && (
+        <form onSubmit={submit} style={{ padding: '18px 20px', display: 'grid', gap: 12, maxWidth: 360 }}>
+          <div style={{ display: 'grid', gap: 6 }}>
+            <Label>Current password</Label>
+            <Input type="password" value={current} onChange={(e) => setCurrent(e.target.value)} aria-label="Current password" autoComplete="current-password" />
+          </div>
+          <div style={{ display: 'grid', gap: 6 }}>
+            <Label>New password (min 8 characters)</Label>
+            <Input type="password" value={next} onChange={(e) => setNext(e.target.value)} aria-label="New password" autoComplete="new-password" />
+          </div>
+          <div style={{ display: 'grid', gap: 6 }}>
+            <Label>Confirm new password</Label>
+            <Input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} aria-label="Confirm new password" autoComplete="new-password" />
+          </div>
+          {err && <p style={{ margin: 0, fontSize: 12, color: 'var(--destructive)' }}>{err}</p>}
+          <Button type="submit" size="sm" className="w-fit" disabled={busy || !current || !next || !confirm}>
+            {busy ? 'Saving…' : 'Update password'}
+          </Button>
+        </form>
+      )}
+    </div>
+  )
+}
+
+// ── Gate: server-verified password before any config is loaded ───────────────
+
+export default function ConfigsPage() {
+  const [status, setStatus] = useState<ConfigAccessStatus | null>(null)
+  const [statusError, setStatusError] = useState<string | null>(null)
+  const [password, setPassword] = useState('')
+  const [confirm, setConfirm] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const loadStatus = useCallback(async () => {
+    setStatusError(null)
+    try {
+      setStatus(await configsApi.accessStatus())
+    } catch (e) {
+      setStatusError(e instanceof Error ? e.message : 'Could not check config access')
+    }
+  }, [])
+
+  useEffect(() => {
+    void loadStatus()
+  }, [loadStatus])
+
+  const lock = useCallback(() => {
+    void configsApi.lock().catch(() => { /* token cleared locally regardless */ })
+    setPassword('')
+    setConfirm('')
+    setStatus((s) => (s ? { ...s, unlocked: false } : s))
+    void loadStatus()
+  }, [loadStatus])
+
+  if (statusError) {
+    return (
+      <div style={{ display: 'grid', gap: 12 }}>
+        <p style={{ color: 'var(--destructive)' }}>{statusError}</p>
+        <Button size="sm" className="w-fit" onClick={() => void loadStatus()}>Retry</Button>
+      </div>
+    )
+  }
+  if (!status) return <LoadingSpinner fullPage label="Checking config access…" />
+
+  if (status.unlocked) {
+    return <ConfigsContent superAdmin={status.superAdmin} onLock={lock} />
+  }
+
+  const needsSetup = !status.passwordSet
+  const canSetup = needsSetup && status.superAdmin
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault()
+    setError(null)
+    if (canSetup && password !== confirm) {
+      setError('Passwords do not match.')
+      return
+    }
+    setBusy(true)
+    try {
+      if (canSetup) {
+        await configsApi.setupPassword(password)
+        toast.success('Config password set')
+      } else {
+        await configsApi.unlock(password)
+      }
+      setPassword('')
+      setConfirm('')
+      setStatus(await configsApi.accessStatus())
+    } catch (e2) {
+      setError(e2 instanceof Error ? e2.message : 'Could not unlock configs')
+      setPassword('')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const title = canSetup ? 'Set config password' : needsSetup ? 'Config password not set' : 'Access Locked'
+  const subtitle = canSetup
+    ? 'You are the super admin. Choose the password admins must enter to open Configs.'
+    : needsSetup
+      ? 'The super admin must set the config password first.'
+      : 'Enter the config access password to continue'
+
+  return (
+    <div style={{ display: 'flex', justifyContent: 'center', paddingTop: '10vh' }}>
+      <div className="admin-card" style={{ maxWidth: 400, width: '100%', padding: '32px 28px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14, marginBottom: 20 }}>
+          <div style={{ width: 48, height: 48, borderRadius: 12, background: 'var(--muted)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <Lock size={22} style={{ color: 'var(--muted-foreground)' }} />
+          </div>
+          <div style={{ textAlign: 'center' }}>
+            <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>{title}</h3>
+            <p style={{ margin: '4px 0 0', fontSize: 13, color: 'var(--muted-foreground)' }}>{subtitle}</p>
+          </div>
+        </div>
+        {(!needsSetup || canSetup) && (
+          <form onSubmit={submit} style={{ display: 'grid', gap: 12 }}>
+            <Input
+              type="password"
+              value={password}
+              onChange={(e) => { setPassword(e.target.value); setError(null) }}
+              aria-label="Password"
+              autoComplete={canSetup ? 'new-password' : 'current-password'}
+              placeholder={canSetup ? 'New password (min 8 characters)' : undefined}
+              autoFocus
+              style={{ borderColor: error ? 'var(--destructive)' : undefined, height: 40 }}
+            />
+            {canSetup && (
+              <Input
+                type="password"
+                value={confirm}
+                onChange={(e) => { setConfirm(e.target.value); setError(null) }}
+                aria-label="Confirm password"
+                autoComplete="new-password"
+                placeholder="Confirm password"
+                style={{ height: 40 }}
+              />
+            )}
+            {error && <p style={{ margin: 0, fontSize: 12, color: 'var(--destructive)' }}>{error}</p>}
+            <Button type="submit" className="w-full" disabled={busy || !password || (canSetup && !confirm)}>
+              {busy ? 'Please wait…' : canSetup ? 'Set password & unlock' : 'Unlock'}
+            </Button>
+          </form>
+        )}
+      </div>
     </div>
   )
 }

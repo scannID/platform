@@ -212,11 +212,6 @@ export function OrderHistoryPanel({
                   <strong>{rewards.points}</strong>
                   <span> points · reward at {rewards.rewardThreshold}</span>
                 </div>
-                {rewards.marketingConsent ? (
-                  <p className="cm-muted">WhatsApp updates on — gifts come from the restaurant</p>
-                ) : (
-                  <p className="cm-muted">Join offers at checkout to get gifts over WhatsApp</p>
-                )}
                 {rewards.referralCode ? (
                   <div className="history-referral">
                     <span>Invite code <strong>{rewards.referralCode}</strong></span>

@@ -278,6 +278,9 @@ html.cm-app .rp-page {
   color: #fff;
 }
 
+.rp-amount-mode.orange button.active { background: #e86a17; border-color: #e86a17; color: #fff; }
+.rp-amount-chips.orange button.active { background: #e86a17; border-color: #e86a17; color: #fff; }
+
 .rp-amount-chips {
   display: flex;
   flex-wrap: wrap;
@@ -404,196 +407,95 @@ html.cm-app .rp-page {
   cursor: pointer;
 }
 
-.rp-receipt-paper {
+/* Payment-successful card (the receipt itself lives in the Receipts tab) */
+.rp-paid-ok { text-align: center; padding: 32px 22px 28px; margin-bottom: 14px; }
+.rp-paid-ok-icon {
+  width: 60px; height: 60px; margin: 0 auto 14px; display: grid; place-items: center; border-radius: 50%;
+  color: #fff; background: var(--rp-green); box-shadow: 0 0 0 9px color-mix(in srgb, var(--rp-green) 14%, transparent);
+}
+.rp-paid-ok h2 { margin: 0; font-size: 16px; font-weight: 700; color: var(--rp-muted); }
+.rp-paid-ok-amount { margin: 8px 0 0; font-size: 30px; font-weight: 900; letter-spacing: -0.02em; }
+.rp-paid-ok-for { margin: 8px 0 0; font-size: 13px; color: var(--rp-muted); line-height: 1.5; }
+
+/* Rent receipt — clean, airy */
+.rp-rc {
+  --rc-accent: var(--rp-green);
   position: relative;
-  overflow: hidden;
-  border: 1px dashed color-mix(in srgb, var(--rp-border) 70%, var(--rp-blue));
-  border-radius: 16px;
-  padding: 18px 16px 16px;
-  background:
-    linear-gradient(180deg, color-mix(in srgb, var(--rp-blue) 5%, transparent), transparent 120px),
-    var(--rp-card);
-  margin-bottom: 12px;
-}
-
-.rp-receipt-paper::before,
-.rp-receipt-paper::after {
-  content: "";
-  position: absolute;
-  left: 10px;
-  right: 10px;
-  height: 8px;
-  background:
-    radial-gradient(circle at 6px 0, transparent 5px, var(--rp-bg) 6px) repeat-x;
-  background-size: 12px 8px;
-  pointer-events: none;
-}
-
-.rp-receipt-paper::before {
-  top: -1px;
-  transform: rotate(180deg);
-}
-
-.rp-receipt-paper::after {
-  bottom: -1px;
-}
-
-.rp-receipt-stamp {
-  position: absolute;
-  top: 48%;
-  left: 50%;
-  transform: translate(-50%, -50%) rotate(-28deg);
-  pointer-events: none;
-  user-select: none;
-  z-index: 2;
-  font-size: 28px;
-  font-weight: 900;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  white-space: nowrap;
-  border-radius: 9px;
-  padding: 5px 14px;
-  border: 3.5px solid currentColor;
-}
-
-.rp-receipt-stamp.paid,
-.rp-receipt-stamp.settled {
-  color: rgba(5, 150, 105, 0.28);
-}
-
-.rp-receipt-stamp.partial {
-  color: rgba(217, 119, 6, 0.32);
-}
-
-.rp-receipt-stamp.failed {
-  color: rgba(220, 38, 38, 0.28);
-}
-
-.rp-receipt-stamp.pending {
-  color: rgba(107, 114, 128, 0.28);
-}
-
-.rp-receipt-paper-head {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
   margin-bottom: 14px;
-  position: relative;
-  z-index: 1;
-}
-
-.rp-receipt-paper-logo {
-  width: 42px;
-  height: 42px;
-  object-fit: contain;
-  flex-shrink: 0;
-}
-
-.rp-receipt-paper-label {
-  margin: 0;
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--rp-muted);
-}
-
-.rp-receipt-paper-head h3 {
-  margin: 2px 0 0;
-  font-size: 1.05rem;
-  font-weight: 800;
-}
-
-.rp-receipt-paper-head p {
-  margin: 2px 0 0;
-  font-size: 12px;
-  color: var(--rp-muted);
-}
-
-.rp-receipt-paper-meta {
-  display: grid;
-  gap: 8px;
-  margin-bottom: 14px;
-  padding: 12px;
-  border-radius: 12px;
-  background: var(--rp-bg);
+  padding: 28px 24px 22px;
+  border-radius: 22px;
   border: 1px solid var(--rp-border);
-  font-size: 13px;
-  position: relative;
-  z-index: 1;
+  background: var(--rp-card);
+  color: var(--rp-text);
+  box-shadow: 0 18px 40px -24px rgba(15, 23, 42, 0.4);
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
 }
+.rp-rc.partial { --rc-accent: var(--rp-amber); }
+.rp-rc.failed { --rc-accent: var(--rp-red); }
+.rp-rc.pending { --rc-accent: var(--rp-muted); }
 
-.rp-receipt-paper-meta > div {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
+.rp-rc-top { display: flex; align-items: center; justify-content: space-between; }
+.rp-rc-top img { width: 34px; height: 34px; object-fit: contain; }
+.rp-rc-top span { font-size: 11px; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; color: var(--rp-muted); }
+
+/* Rubber stamp: PAID / SETTLED / PARTIAL / PENDING / FAILED, tucked beside the status icon. */
+.rp-rc-stamp {
+  position: absolute; top: 98px; right: 16px; z-index: 2; pointer-events: none; user-select: none;
+  padding: 4px 11px; border: 2.5px solid currentColor; border-radius: 8px;
+  font-size: 14px; font-weight: 900; letter-spacing: 0.16em; text-transform: uppercase; white-space: nowrap;
+  color: var(--rp-green); background: color-mix(in srgb, currentColor 7%, transparent);
+  transform: rotate(-12deg); opacity: 0.92;
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, currentColor 35%, transparent);
 }
-
-.rp-receipt-paper-meta span {
-  color: var(--rp-muted);
+.rp-rc-stamp.partial { color: var(--rp-amber); }
+.rp-rc-stamp.failed { color: var(--rp-red); }
+.rp-rc-stamp.pending { color: var(--rp-muted); }
+.rp-rc-hero { text-align: center; padding: 26px 0 28px; }
+.rp-rc-icon {
+  width: 56px; height: 56px; margin: 0 auto 14px; display: grid; place-items: center; border-radius: 50%;
+  color: #fff; background: var(--rc-accent);
+  box-shadow: 0 0 0 8px color-mix(in srgb, var(--rc-accent) 14%, transparent);
 }
+.rp-rc-hero h3 { margin: 0; font-size: 15px; font-weight: 700; color: var(--rp-muted); }
+.rp-rc-amount { margin: 8px 0 0; font-size: 38px; font-weight: 900; letter-spacing: -0.03em; line-height: 1.1; }
+.rp-rc-amount span { font-size: 15px; font-weight: 700; color: var(--rp-muted); letter-spacing: 0; margin-left: 2px; }
+.rp-rc-when { margin: 10px 0 0; font-size: 13px; color: var(--rp-muted); }
 
-.rp-receipt-lines {
-  border: 1px solid var(--rp-border);
-  border-radius: 12px;
-  overflow: hidden;
-  margin-bottom: 12px;
-  position: relative;
-  z-index: 1;
+.rp-rc-rows { margin: 0; padding: 8px 0; border-top: 1px dashed var(--rp-border); border-bottom: 1px dashed var(--rp-border); }
+.rp-rc-rows > div { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; padding: 12px 0; font-size: 14px; }
+.rp-rc-rows dt { color: var(--rp-muted); flex-shrink: 0; }
+.rp-rc-rows dd { margin: 0; font-weight: 700; text-align: right; }
+.rp-rc-rows dd small { display: block; margin-top: 3px; font-size: 12px; font-weight: 500; color: var(--rp-muted); }
+
+.rp-rc-total {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  margin-top: 22px; padding: 16px 18px; border-radius: 16px;
+  background: color-mix(in srgb, var(--rc-accent) 11%, var(--rp-card));
+  border: 1px solid color-mix(in srgb, var(--rc-accent) 28%, var(--rp-border));
 }
+.rp-rc-total span { font-size: 13px; font-weight: 700; color: var(--rp-muted); }
+.rp-rc-total strong { font-size: 20px; font-weight: 900; color: var(--rc-accent); }
 
-.rp-receipt-lines-head,
-.rp-receipt-line {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 10px;
-  align-items: center;
-  padding: 10px 12px;
-  font-size: 13px;
+.rp-rc-notes { margin-top: 16px; display: grid; gap: 6px; text-align: center; }
+.rp-rc-notes p { margin: 0; font-size: 13px; color: var(--rp-muted); }
+.rp-rc-notes .clear { color: var(--rp-green); font-weight: 600; }
+.rp-rc-notes .due { color: var(--rp-red); font-weight: 600; }
+
+.rp-rc-foot { margin-top: 26px; text-align: center; }
+.rp-rc-ref { display: block; font-size: 11px; color: var(--rp-muted); font-family: ui-monospace, monospace; word-break: break-all; }
+.rp-rc-print {
+  margin-top: 14px; display: inline-flex; align-items: center; gap: 6px; padding: 10px 18px; border-radius: 12px; cursor: pointer;
+  font: inherit; font-size: 13px; font-weight: 700; color: var(--rp-text); background: transparent; border: 1px solid var(--rp-border);
 }
+.rp-rc-print:hover { background: var(--rp-bg); }
 
-.rp-receipt-lines-head {
-  background: var(--rp-bg);
-  color: var(--rp-muted);
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
+@media print {
+  body * { visibility: hidden; }
+  .rp-rc, .rp-rc * { visibility: visible; }
+  .rp-rc { position: absolute; left: 0; top: 0; width: 100%; box-shadow: none; border: 0; border-radius: 0; }
+  .rp-rc-print { display: none; }
 }
-
-.rp-receipt-line + .rp-receipt-line {
-  border-top: 1px solid var(--rp-border);
-}
-
-.rp-receipt-totals {
-  display: grid;
-  gap: 8px;
-  font-size: 13px;
-  position: relative;
-  z-index: 1;
-}
-
-.rp-receipt-totals > div {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.rp-receipt-grand {
-  padding-top: 8px;
-  border-top: 1px dashed var(--rp-border);
-  font-size: 15px;
-}
-
-.rp-receipt-footnote {
-  margin: 14px 0 0;
-  font-size: 11px;
-  color: var(--rp-muted);
-  text-align: center;
-  position: relative;
-  z-index: 1;
-  font-family: ui-monospace, monospace;
-  letter-spacing: 0.04em;
-}
-
 /* ── Maintenance ────────────────────────────────────────────────────────── */
 
 .rp-maint-card {

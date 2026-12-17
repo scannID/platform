@@ -97,7 +97,7 @@ export default function AddTenantModal({
   // Prefill from the unit’s listed rent — editable for this assignment.
   const [monthlyAmount, setMonthlyAmount] = useState(String(unit.monthlyAmount || ''))
   const [startDate, setStartDate] = useState(() => new Date().toISOString().slice(0, 10))
-  const [monthsPaid, setMonthsPaid] = useState('0')
+  const [monthsPaid, setMonthsPaid] = useState('')
   const [depositPaid, setDepositPaid] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)

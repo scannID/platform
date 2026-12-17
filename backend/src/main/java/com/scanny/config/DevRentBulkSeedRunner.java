@@ -60,18 +60,54 @@ public class DevRentBulkSeedRunner implements ApplicationRunner {
             new BuildingSpec("RP-BULK-PROP-QTY-SUITES", "Qtyiema Suites", "Industrial Area Lane", "Kampala", 2, 20),
     };
 
+    // 40 first names x 60 surnames: every seeded tenant gets a different full name, so floors and
+    // buildings no longer repeat the same list (see tenantName).
     private static final String[] FIRST = {
+            "Amina", "Brian", "Carol", "Daniel", "Esther", "Francis", "Grace", "Hassan",
+            "Irene", "Joseph", "Karen", "Louis", "Mary", "Nathan", "Olivia", "Peter",
+            "Queen", "Ronald", "Sarah", "Thomas", "Ursula", "Victor", "Winnie", "Xavier",
+            "Yvonne", "Zainab", "Allan", "Betty", "Charles", "Diana", "Emmanuel", "Florence",
+            "Geoffrey", "Harriet", "Isaac", "Juliet", "Kenneth", "Lydia", "Moses", "Norah"
+    };
+    private static final String[] LAST = {
+            "Namukasa", "Okello", "Nambi", "Ssemakula", "Achieng", "Mugisha", "Nakato",
+            "Opio", "Kato", "Nabirye", "Waiswa", "Akello", "Tumusiime", "Nalwoga",
+            "Kintu", "Atim", "Omara", "Namatovu", "Egau", "Mukasa",
+            "Byaruhanga", "Kiggundu", "Lubega", "Muwanga", "Nankya", "Ochieng", "Kyomuhendo",
+            "Tendo", "Babirye", "Musoke", "Kasozi", "Namubiru", "Ssentongo", "Nakamya",
+            "Wasswa", "Atuhaire", "Kabuye", "Nansubuga", "Rukundo", "Tusiime", "Ayebare",
+            "Birungi", "Lutaaya", "Nakitende", "Kisakye", "Mwesigwa", "Tumwine", "Natukunda",
+            "Kaweesi", "Namugga", "Okot", "Auma", "Odongo", "Apio", "Obua", "Ssebunya",
+            "Nabukenya", "Kamya", "Mutesi", "Bukenya"
+    };
+
+    /** The first seed cycled 30 first x 20 last names, so the same names repeated every 60 units. */
+    private static final String[] LEGACY_FIRST = {
             "Amina", "Brian", "Carol", "Daniel", "Esther", "Francis", "Grace", "Hassan",
             "Irene", "Joseph", "Karen", "Louis", "Mary", "Nathan", "Olivia", "Peter",
             "Queen", "Ronald", "Sarah", "Thomas", "Ursula", "Victor", "Winnie", "Xavier",
             "Yvonne", "Zainab", "Allan", "Betty", "Charles", "Diana"
     };
-    private static final String[] LAST = {
+    private static final String[] LEGACY_LAST = {
             "Namukasa", "Okello", "Nambi", "Ssemakula", "Achieng", "Mugisha", "Nakato",
             "Opio", "Kato", "Nabirye", "Waiswa", "Akello", "Tumusiime", "Nalwoga",
             "Kintu", "Atim", "Omara", "Namatovu", "Egau", "Mukasa"
     };
 
+    /** Unique full name per seeded unit (unique for the first 2,400 units). */
+    static String tenantName(int seq) {
+        int first = (seq * 7) % FIRST.length;
+        int last = (seq * 11 + seq / FIRST.length) % LAST.length;
+        return FIRST[first] + " " + LAST[last];
+    }
+
+    private static String legacyTenantName(int seq) {
+        return LEGACY_FIRST[seq % LEGACY_FIRST.length] + " " + LEGACY_LAST[seq % LEGACY_LAST.length];
+    }
+
+    private static String tenantEmail(String name, int seq) {
+        return name.toLowerCase(Locale.ROOT).replace(' ', '.') + seq + "@example.com";
+    }
     private final RentAccountRepository accountRepository;
     private final RentPropertyRepository propertyRepository;
     private final RentPropertyAccessRepository accessRepository;
@@ -103,6 +139,7 @@ public class DevRentBulkSeedRunner implements ApplicationRunner {
         if (accountRepository.existsById(ACCOUNT_ID)
                 || accountRepository.findByEmail(ACCOUNT_EMAIL).isPresent()) {
             log.info("[DevRentBulkSeed] {} already present — skip", ACCOUNT_EMAIL);
+            renameLegacyTenants();
             return;
         }
 
@@ -178,11 +215,10 @@ public class DevRentBulkSeedRunner implements ApplicationRunner {
                     RentTenant tenant = new RentTenant();
                     tenant.setId(String.format("RT-BULK-QY-%04d", globalUnitSeq));
                     tenant.setUnit(unit);
-                    String name = FIRST[globalUnitSeq % FIRST.length] + " " + LAST[globalUnitSeq % LAST.length];
+                    String name = tenantName(globalUnitSeq);
                     tenant.setName(name);
                     tenant.setPhone(String.format("07%08d", 20000000 + globalUnitSeq));
-                    tenant.setEmail(name.toLowerCase(Locale.ROOT).replace(' ', '.')
-                            + globalUnitSeq + "@example.com");
+                    tenant.setEmail(tenantEmail(name, globalUnitSeq));
                     tenant.setMoveInDate(today.minusMonths(3 + (globalUnitSeq % 18)));
                     tenant.setLeaseEnd(today.plusMonths(6 + (globalUnitSeq % 12)));
                     tenant.setActive(true);
@@ -268,6 +304,33 @@ public class DevRentBulkSeedRunner implements ApplicationRunner {
                 ACCOUNT_EMAIL, ACCOUNT_PASSWORD_HINT);
     }
 
+    /**
+     * Databases seeded before names were unique still hold the repeating names. Rename those
+     * tenants (only when the name is exactly the old generated one, so manual edits are kept).
+     */
+    private void renameLegacyTenants() {
+        int max = 0;
+        for (BuildingSpec b : BUILDINGS) max += b.floors() * b.unitsPerFloor();
+        List<String> ids = new ArrayList<>();
+        for (int seq = 1; seq <= max; seq++) {
+            if (seq % 8 != 0) ids.add(String.format("RT-BULK-QY-%04d", seq));
+        }
+        List<RentTenant> changed = new ArrayList<>();
+        for (RentTenant t : tenantRepository.findAllById(ids)) {
+            int seq = Integer.parseInt(t.getId().substring(t.getId().lastIndexOf('-') + 1));
+            if (!legacyTenantName(seq).equals(t.getName())) continue;
+            String name = tenantName(seq);
+            t.setName(name);
+            if (t.getEmail() != null && t.getEmail().equals(tenantEmail(legacyTenantName(seq), seq))) {
+                t.setEmail(tenantEmail(name, seq));
+            }
+            changed.add(t);
+        }
+        if (!changed.isEmpty()) {
+            tenantRepository.saveAll(changed);
+            log.info("[DevRentBulkSeed] Gave {} seeded tenants unique names", changed.size());
+        }
+    }
     private void flushBatches(
             List<RentUnit> units,
             List<RentTenant> tenants,

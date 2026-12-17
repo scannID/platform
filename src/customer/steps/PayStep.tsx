@@ -28,13 +28,11 @@ export function PayStep({
   splitEnabled,
   splitShares,
   feeConsent,
-  marketingOptIn,
   paymentMethod,
   onPaymentMethod,
   onSplitEnabled,
   onSplitShares,
   onFeeConsent,
-  onMarketingOptIn,
   onProvider,
   onPhone,
   onSaveNumber,
@@ -55,13 +53,11 @@ export function PayStep({
   splitEnabled: boolean
   splitShares: SplitShareDraft[]
   feeConsent: boolean
-  marketingOptIn: boolean
   paymentMethod: 'MOMO' | 'CASH'
   onPaymentMethod: (method: 'MOMO' | 'CASH') => void
   onSplitEnabled: (enabled: boolean) => void
   onSplitShares: (shares: SplitShareDraft[]) => void
   onFeeConsent: (value: boolean) => void
-  onMarketingOptIn: (value: boolean) => void
   onProvider: (provider: PaymentProvider) => void
   onPhone: (value: string) => void
   onSaveNumber: (value: boolean) => void
@@ -82,10 +78,6 @@ export function PayStep({
   }
 
   function updateShare(index: number, patch: Partial<SplitShareDraft>) {
-    // Keep the leading 0 on phone — if the user clears it, restore the prefix.
-    if ('phone' in patch && patch.phone !== undefined && patch.phone === '') {
-      patch = { ...patch, phone: '0' }
-    }
     const updated = splitShares.map((share, i) => (i === index ? { ...share, ...patch } : share))
     // When the user edits an amount, auto-assign the leftover to another share.
     if ('amount' in patch) {
@@ -101,13 +93,13 @@ export function PayStep({
     if (splitShares.length < 2) {
       const seeded = distributeEqually(splitTotal, 2, splitShares)
       // Primary splitter starts with the number already entered for checkout.
-      if (phone.trim() && phone.trim() !== '0') {
+      if (phone.trim()) {
         seeded[0] = { ...seeded[0], phone }
       }
       onSplitShares(seeded)
       return
     }
-    if (phone.trim() && phone.trim() !== '0' && (!splitShares[0]?.phone || splitShares[0].phone === '0')) {
+    if (phone.trim() && !splitShares[0]?.phone) {
       onSplitShares(splitShares.map((share, i) => (i === 0 ? { ...share, phone } : share)))
     }
   }
@@ -124,10 +116,9 @@ export function PayStep({
   }
 
   function beginChangeSavedNumber() {
-    onPhone('0')
+    onPhone('')
     window.setTimeout(() => {
       phoneInputRef.current?.focus()
-      phoneInputRef.current?.setSelectionRange(1, 1)
     }, 0)
   }
 
@@ -201,15 +192,6 @@ export function PayStep({
             disabled={submitting}
           />
           <span>Confirm total includes service fee</span>
-        </label>
-        <label className="cm-check">
-          <input
-            type="checkbox"
-            checked={marketingOptIn}
-            onChange={(e) => onMarketingOptIn(e.target.checked)}
-            disabled={submitting}
-          />
-          <span>Join offers via WhatsApp</span>
         </label>
       </div>
 

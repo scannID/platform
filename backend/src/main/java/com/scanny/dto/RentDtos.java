@@ -714,13 +714,26 @@ public final class RentDtos {
             List<CoveredPeriod> coveredPeriods,
             // ── Unit picker (property-level token only) ───────────────────────
             /** List of units to pick from when token is property-level. */
-            List<UnitPickOption> units
+            List<UnitPickOption> units,
+            // ── Public viewing (property QR) ──────────────────────────────────
+            /** Effective viewing fee in whole UGX (the property's config, or the platform default). */
+            long viewingFeeUgx,
+            /** True when the manager has paused the public viewing-fee flow. */
+            boolean viewingsPaused
     ) {}
 
     /** One paid rent cycle window shown as covered days on the tenant calendar. */
     public record CoveredPeriod(
             java.time.LocalDate start,
-            java.time.LocalDate end
+            java.time.LocalDate end,
+            /** Day the (last) payment for this cycle was received; null when waived. */
+            java.time.LocalDate paidOn,
+            /** Charge status for the cycle: PAID, WAIVED, UNPAID, PARTIAL, OVERDUE … */
+            String status,
+            /** Total of completed payments received for this cycle (whole UGX). */
+            long amountPaid,
+            /** Charge period label, e.g. "2026-12". */
+            String periodLabel
     ) {}
 
     /** Tenant-visible security deposit ledger snapshot (no manager identity). */

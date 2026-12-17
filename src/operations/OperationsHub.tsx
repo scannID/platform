@@ -307,7 +307,8 @@ export function OperationsHub({
                       <Input
                         type="number"
                         min={0}
-                        value={settings.busyEtaMinutes}
+                        value={settings.busyEtaMinutes || ''}
+                        placeholder="e.g. 15"
                         onChange={(e) => setSettings({ ...settings, busyEtaMinutes: Math.max(0, Number(e.target.value) || 0) })}
                       />
                       {busyCountdownSec != null ? (

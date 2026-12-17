@@ -146,6 +146,28 @@ public class RentPropertyService {
         return RentDtos.PropertyResponse.from(property, customerUrl);
     }
 
+    /** Largest accepted logo, as a data-URL string (the client downsizes images before uploading). */
+    private static final int MAX_LOGO_CHARS = 300_000;
+
+    /** Sets (or clears, when blank) the property logo shown to tenants. */
+    @Transactional
+    public void setLogo(String propertyId, String logoUrl) {
+        RentProperty property = requireProperty(propertyId);
+        String v = logoUrl == null ? "" : logoUrl.trim();
+        if (v.isEmpty()) {
+            property.setLogoUrl(null);
+        } else if (v.length() > MAX_LOGO_CHARS) {
+            throw new ApiException(400, "Logo image is too large. Please upload a smaller image.");
+        } else if (!v.startsWith("data:image/") && !v.startsWith("https://")) {
+            throw new ApiException(400, "Logo must be an uploaded image or a valid https image URL.");
+        } else if (v.startsWith("data:image/svg")) {
+            throw new ApiException(400, "SVG logos are not supported. Please upload a PNG or JPG.");
+        } else {
+            property.setLogoUrl(v);
+        }
+        propertyRepository.save(property);
+    }
+
     @Transactional(readOnly = true)
     public RentProperty requireProperty(String propertyId) {
         return propertyRepository.findById(propertyId)
@@ -176,11 +198,10 @@ public class RentPropertyService {
         if (req.minPaymentAmount() != null)                        property.setMinPaymentAmount(req.minPaymentAmount());
         if (req.lateFeeType() != null)                             property.setLateFeeType(req.lateFeeType());
         if (req.lateFeeAmount() != null)                           property.setLateFeeAmount(req.lateFeeAmount());
-        if (req.platformFeeOverride() != null)                     property.setPlatformFeeOverride(req.platformFeeOverride());
         if (req.gracePeriodDays() != null)                         property.setGracePeriodDays(req.gracePeriodDays());
         if (req.overdueAfterDays() != null)                        property.setOverdueAfterDays(req.overdueAfterDays());
-        if (req.viewingsPaused() != null)                          property.setViewingsPaused(req.viewingsPaused());
-        if (req.viewingFeeUgx() != null)                           property.setViewingFeeUgx(req.viewingFeeUgx());
+        // platformFeeOverride / viewingFeeUgx / viewingsPaused are system settings: admin console only
+        // (AdminRentController).
 
         property.setUpdatedAt(Instant.now());
         RentDtos.PropertyResponse result = RentDtos.PropertyResponse.from(

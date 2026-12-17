@@ -24,9 +24,23 @@ export class ApiError extends Error {
   }
 }
 
-async function getAuthHeaders(): Promise<Record<string, string>> {
+/**
+ * Server-issued unlock token for the Configs page (memory only — never persisted, so a page
+ * reload locks the configs again). Sent as X-Config-Unlock on /admin/configs requests.
+ */
+let configUnlockToken: string | null = null
+
+export function setConfigUnlockToken(token: string | null) {
+  configUnlockToken = token
+}
+
+async function getAuthHeaders(endpoint: string): Promise<Record<string, string>> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
+  }
+
+  if (configUnlockToken && endpoint.startsWith('/admin/configs')) {
+    headers['X-Config-Unlock'] = configUnlockToken
   }
 
   if (adminKeycloak.authenticated) {
@@ -46,7 +60,7 @@ async function getAuthHeaders(): Promise<Record<string, string>> {
 
 async function fetchApi<T>(endpoint: string, options?: RequestInit, _retry = true): Promise<T> {
   const url = `${API_BASE_URL}${endpoint}`
-  const authHeaders = await getAuthHeaders()
+  const authHeaders = await getAuthHeaders(endpoint)
 
   try {
     const response = await fetch(url, {

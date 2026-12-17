@@ -1,6 +1,7 @@
 import { StrictMode, useState, useEffect, lazy, Suspense, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
+import { installStripLeadingZeros } from '@shared/lib/stripLeadingZeros'
 import '@shared/styles/mobile-base.css'
 import MarketingLayout from './marketing/MarketingLayout'
 import { slugFromPathname, MARKETING_SLUGS, type MarketingSlug } from './marketing/routes'
@@ -55,6 +56,7 @@ function mount(node: ReactNode) {
 }
 
 initThemeFromStorage()
+installStripLeadingZeros()
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {

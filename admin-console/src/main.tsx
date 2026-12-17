@@ -2,12 +2,15 @@ import { StrictMode, useState, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import './admin-index.css'
 import './admin.css'
+import { installStripLeadingZeros } from '@shared/lib/stripLeadingZeros'
 import '@shared/styles/mobile-base.css'
 import AdminLogin from './AdminLogin'
 import AdminApp from './AdminApp'
 import adminKeycloak, { hasAdminSession, logoutAdmin } from './api/keycloak'
 import { DanceLoader } from './components/DanceLoader'
 import { CookieConsent } from './components/CookieConsent'
+
+installStripLeadingZeros()
 
 // Isolated session key — only this app sets/reads this key
 const SESSION_KEY = 'scanny-admin-authenticated'

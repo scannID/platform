@@ -364,7 +364,6 @@ public class AdminRentController {
         }
         if (req.lateFeeAmount() != null)       property.setLateFeeAmount(req.lateFeeAmount());
         if (req.platformFeeOverride() != null)  property.setPlatformFeeOverride(req.platformFeeOverride());
-
         property.setUpdatedAt(Instant.now());
         return RentDtos.PropertyResponse.from(propertyRepository.save(property), customerUrl);
     }

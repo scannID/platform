@@ -1,4 +1,5 @@
-import { Check, CalendarClock, Clock, RefreshCw } from 'lucide-react'
+import { useState } from 'react'
+import { Check, CalendarClock, Clock, RefreshCw, ChevronDown, ChevronUp } from 'lucide-react'
 import type { PayablePeriod } from './types'
 
 function money(n: number, currency: string) {
@@ -22,6 +23,8 @@ function dueText(iso: string | null): string {
     return iso
   }
 }
+
+const ORANGE = '#e86a17'
 
 const KIND_STYLE: Record<PayablePeriod['status'], { label: string; color: string }> = {
   OVERDUE: { label: 'Overdue', color: 'var(--rp-red)' },
@@ -94,6 +97,7 @@ export function periodAvailable(p: PayablePeriod): number {
 export function MonthsPicker({
   periods,
   lease,
+  paidThrough,
   selected,
   currency,
   disabled,
@@ -101,6 +105,8 @@ export function MonthsPicker({
 }: {
   periods: PayablePeriod[]
   lease?: MonthsLeaseInfo | null
+  /** Last day already paid for (ISO); new months start after it. */
+  paidThrough?: string | null
   selected: string[]
   currency: string
   disabled?: boolean
@@ -114,6 +120,12 @@ export function MonthsPicker({
     prefix.push(p.periodLabel)
   }
   const selectedCount = prefix.filter((l) => selected.includes(l)).length
+  // Once months are picked, the other months below are tucked away (they can be re-opened).
+  const [showAll, setShowAll] = useState(false)
+  const collapsed = selectedCount > 0 && !showAll
+  // Months still not ticked: drops by one every time another month is added.
+  const otherCount = Math.max(0, periods.length - selectedCount)
+  const hiddenCount = otherCount
   const total = periods
     .filter((p) => selected.includes(p.periodLabel))
     .reduce((sum, p) => sum + periodAvailable(p), 0)
@@ -127,15 +139,44 @@ export function MonthsPicker({
   return (
     <div className="rp-card" style={{ marginBottom: 14 }}>
       <p className="rp-section-heading" style={{ marginBottom: 4 }}>What you're paying for</p>
-      <p style={{ margin: '0 0 12px', fontSize: 12, color: 'var(--rp-muted)' }}>
-        Months are paid oldest first. Tick a later month to pay ahead.
-      </p>
+      {paidThrough ? (
+        <p style={{ margin: '0 0 12px', fontSize: 12, color: 'var(--rp-muted)', display: 'flex', alignItems: 'center', gap: 6 }}>
+          <Check size={13} strokeWidth={3} style={{ color: 'var(--rp-green)' }} />
+          Paid through <strong style={{ color: 'var(--rp-text)' }}>{dueText(paidThrough)}</strong>. New months start after this.
+        </p>
+      ) : (
+        <p style={{ margin: '0 0 12px', fontSize: 12, color: 'var(--rp-muted)' }}>Tick the months you want to pay.</p>
+      )}
 
+      {prefix.length > 1 && (
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => onChange(selectedCount > 0 ? [] : prefix.slice(0, Math.min(3, prefix.length)))}
+          style={{
+            width: '100%',
+            marginBottom: 12,
+            padding: '11px 14px',
+            borderRadius: 12,
+            fontFamily: 'inherit',
+            fontSize: 13,
+            fontWeight: 800,
+            cursor: disabled ? 'not-allowed' : 'pointer',
+            color: selectedCount > 0 ? '#fff' : ORANGE,
+            background: selectedCount > 0 ? ORANGE : 'transparent',
+            border: `1.5px solid ${ORANGE}`,
+          }}
+        >
+          {/* Starts at 3 and follows the ticks: add a month and it reads 4, remove one and it drops. */}
+          Pay next {selectedCount > 0 ? selectedCount : Math.min(3, prefix.length)} month{(selectedCount > 0 ? selectedCount : Math.min(3, prefix.length)) === 1 ? '' : 's'}
+        </button>
+      )}
       {lease && <LeaseBanner lease={lease} periods={periods} />}
 
-      <div style={{ display: 'grid', gap: 8 }}>
+      <div style={{ display: 'grid', gap: 8, maxHeight: 380, overflowY: 'auto', paddingRight: 2 }}>
         {periods.map((p) => {
           const idx = prefix.indexOf(p.periodLabel)
+          if (collapsed && !(idx >= 0 && selected.includes(p.periodLabel))) return null
           const selectable = idx >= 0 && !disabled
           const checked = selected.includes(p.periodLabel) && idx >= 0
           const inProgress = !p.payable && p.pending > 0
@@ -158,9 +199,9 @@ export function MonthsPicker({
                 color: 'inherit',
                 cursor: selectable ? 'pointer' : 'not-allowed',
                 opacity: selectable || inProgress ? 1 : 0.55,
-                border: `1.5px solid ${checked ? 'var(--rp-blue)' : 'var(--rp-border)'}`,
+                border: `1.5px solid ${checked ? ORANGE : 'var(--rp-border)'}`,
                 background: checked
-                  ? 'color-mix(in srgb, var(--rp-blue) 8%, transparent)'
+                  ? 'color-mix(in srgb, #e86a17 9%, transparent)'
                   : 'transparent',
               }}
             >
@@ -173,8 +214,8 @@ export function MonthsPicker({
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  border: `1.5px solid ${checked ? 'var(--rp-blue)' : 'var(--rp-border)'}`,
-                  background: checked ? 'var(--rp-blue)' : 'transparent',
+                  border: `1.5px solid ${checked ? ORANGE : 'var(--rp-border)'}`,
+                  background: checked ? ORANGE : 'transparent',
                   color: '#fff',
                 }}
               >
@@ -244,6 +285,35 @@ export function MonthsPicker({
           )
         })}
       </div>
+
+      {selectedCount > 0 && periods.length > selectedCount && (
+        <button
+          type="button"
+          onClick={() => setShowAll((v) => !v)}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 6,
+            width: '100%',
+            marginTop: 10,
+            padding: '9px 12px',
+            borderRadius: 10,
+            fontFamily: 'inherit',
+            fontSize: 12,
+            fontWeight: 700,
+            cursor: 'pointer',
+            color: ORANGE,
+            background: 'transparent',
+            border: '1px dashed ' + ORANGE,
+          }}
+        >
+          {collapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
+          {collapsed
+            ? `Show ${hiddenCount} more month${hiddenCount === 1 ? '' : 's'}`
+            : `Hide ${otherCount} other month${otherCount === 1 ? '' : 's'}`}
+        </button>
+      )}
 
       <div
         style={{

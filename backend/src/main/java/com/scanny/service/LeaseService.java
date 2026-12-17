@@ -629,20 +629,34 @@ public class LeaseService {
     }
 
     /**
-     * Paid / waived cycle windows for the tenant calendar.
+     * Every rent cycle for the tenant calendar, each with its status (PAID, WAIVED, UNPAID,
+     * PARTIAL, OVERDUE …) so the calendar can colour paid days green, unpaid-and-due days red and
+     * awaiting-payment days orange. Utility / other charges don't cover rent days and are skipped.
      */
     @Transactional(readOnly = true)
     public List<RentDtos.CoveredPeriod> coveredPeriodsForTenant(String tenantId) {
         return chargeRepository.findByTenant_IdOrderByDueDateDesc(tenantId).stream()
-                .filter(c -> "RENT".equals(c.getChargeType())) // utility / other charges don't cover rent days
-                .filter(c -> c.getStatus() == RentChargeStatus.PAID
-                        || c.getStatus() == RentChargeStatus.WAIVED)
+                .filter(c -> "RENT".equals(c.getChargeType()))
                 .map(c -> {
                     LocalDate end = c.getDueDate();
                     LocalDate start = c.getPeriodStart() != null
                             ? c.getPeriodStart()
                             : end.minusMonths(1);
-                    return new RentDtos.CoveredPeriod(start, end);
+                    // Day the money actually arrived (latest completed payment) — lets the
+                    // calendar show overdue days in red up to the payment day, where the
+                    // green box starts. Null for waived charges.
+                    LocalDate paidOn = c.getPayments().stream()
+                            .filter(p -> p.getStatus() == RentPaymentStatus.Completed && p.getPaidAt() != null)
+                            .map(RentPayment::getPaidAt)
+                            .max(Instant::compareTo)
+                            .map(i -> i.atZone(KAMPALA).toLocalDate())
+                            .orElse(null);
+                    long amountPaid = c.getPayments().stream()
+                            .filter(p -> p.getStatus() == RentPaymentStatus.Completed)
+                            .mapToLong(RentPayment::getAmount)
+                            .sum();
+                    return new RentDtos.CoveredPeriod(start, end, paidOn, c.getStatus().name(),
+                            amountPaid, c.getPeriodLabel());
                 })
                 .toList();
     }

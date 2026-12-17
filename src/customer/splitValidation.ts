@@ -25,7 +25,7 @@ export function distributeEqually(
   const rem = total % n
   return Array.from({ length: n }, (_, i) => ({
     name: existing[i]?.name?.trim() || (i === 0 ? 'You' : `Guest ${i + 1}`),
-    phone: existing[i]?.phone ?? '0',
+    phone: existing[i]?.phone ?? '',
     amount: String(base + (i < rem ? 1 : 0)),
   }))
 }

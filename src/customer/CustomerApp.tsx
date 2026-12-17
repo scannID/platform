@@ -182,8 +182,6 @@ export default function CustomerApp({
   const [saveNumber, setSaveNumber] = useState(draft?.saveNumber ?? true)
   const [phoneError, setPhoneError] = useState<string | null>(null)
   const [feeConsent, setFeeConsent] = useState(false)
-  const [marketingOptIn, setMarketingOptIn] = useState(false)
-
   const [deviceKnown, setDeviceKnown] = useState(false)
   const [savedDevice, setSavedDevice] = useState<RegisteredDevice | null>(null)
   const [submitting, setSubmitting] = useState(false)
@@ -1111,12 +1109,6 @@ export default function CustomerApp({
         setError('Enter your mobile money number so we can detect your network')
         return
       }
-    } else if (marketingOptIn) {
-      const phoneIssue = validatePhone(phone)
-      if (phoneIssue) {
-        setPhoneError(phoneIssue || 'Phone is required to join offers')
-        return
-      }
     }
 
     if (!feeConsent) {
@@ -1168,7 +1160,6 @@ export default function CustomerApp({
         tableId,
         tableQrToken,
         paymentMethod,
-        marketingOptIn,
         referralCode,
       })
 
@@ -1706,13 +1697,11 @@ export default function CustomerApp({
           splitEnabled={splitEnabled}
           splitShares={splitShares}
           feeConsent={feeConsent}
-          marketingOptIn={marketingOptIn}
           paymentMethod={paymentMethod}
           onPaymentMethod={setPaymentMethod}
           onSplitEnabled={setSplitEnabled}
           onSplitShares={setSplitShares}
           onFeeConsent={setFeeConsent}
-          onMarketingOptIn={setMarketingOptIn}
           onProvider={setProvider}
           onPhone={(v) => {
             setPhone(formatUgPhoneHint(v))
