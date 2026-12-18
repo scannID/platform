@@ -12,9 +12,11 @@ import {
   Play,
   RefreshCw,
 } from 'lucide-react'
+import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { ConfirmDialog } from '../components/ConfirmDialog'
 import { InlineSpinner } from '../components/LoadingSpinner'
 import { PaginationBar } from '../components/PaginationBar'
 import { accountingApi } from '../api/services'
@@ -158,6 +160,7 @@ export default function AccountingLedgerPage() {
 
   // UI pagination is 1-based; API is 0-based
   const [entriesPage, setEntriesPage] = useState(1)
+  const [entriesPageSize, setEntriesPageSize] = useState(10)
   const [failuresPage, setFailuresPage] = useState(1)
   const [failuresPageSize, setFailuresPageSize] = useState(10)
 
@@ -176,6 +179,12 @@ export default function AccountingLedgerPage() {
   const [resolvingFailure, setResolvingFailure] = useState<number | null>(null)
   const [retryingFailure, setRetryingFailure] = useState<number | null>(null)
   const [expandedFailure, setExpandedFailure] = useState<number | null>(null)
+  const [pendingConfirm, setPendingConfirm] = useState<
+    | { kind: 'close-period'; periodLabel: string }
+    | { kind: 'resolve-failure'; failureId: number }
+    | { kind: 'retry-failure'; failureId: number }
+    | null
+  >(null)
 
   const [stubEnabled, setStubEnabled] = useState(false)
   const [stubbing, setStubbing] = useState<string | null>(null)
@@ -202,12 +211,14 @@ export default function AccountingLedgerPage() {
       setEntriesLoading(true)
       const ent = await accountingApi.getEntries({
         page: Math.max(0, entriesPage - 1),
-        size: 10,
+        size: entriesPageSize,
         module: moduleFilter === 'ALL' ? undefined : moduleFilter,
         period: periodFilter === 'ALL' ? undefined : periodFilter,
       })
       setEntries(ent.entries)
       setEntriesTotal(ent.total)
+      const maxPage = Math.max(1, Math.ceil(ent.total / entriesPageSize) || 1)
+      if (entriesPage > maxPage) setEntriesPage(maxPage)
       setError(null)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load entries')
@@ -215,7 +226,7 @@ export default function AccountingLedgerPage() {
       setEntriesLoading(false)
       setLoading(false)
     }
-  }, [entriesPage, moduleFilter, periodFilter])
+  }, [entriesPage, entriesPageSize, moduleFilter, periodFilter])
 
   const loadFailures = useCallback(async () => {
     try {
@@ -288,47 +299,67 @@ export default function AccountingLedgerPage() {
     }
   }
 
-  const closePeriod = async (periodLabel: string) => {
-    if (!confirm(`Close period ${periodLabel}? This cannot be undone.`)) return
-    setClosingPeriod(periodLabel)
-    try {
-      await accountingApi.closePeriod(periodLabel)
-      await refreshAll()
-    } catch (err) {
-      alert(err instanceof Error ? err.message : 'Failed to close period')
-    } finally {
-      setClosingPeriod(null)
-    }
+  const closePeriod = (periodLabel: string) => {
+    setPendingConfirm({ kind: 'close-period', periodLabel })
   }
 
-  const resolveFailure = async (failureId: number) => {
-    if (!confirm('Mark resolved without creating the missing entry?')) return
-    setResolvingFailure(failureId)
-    try {
-      await accountingApi.resolveFailure(failureId)
-      await loadFailures()
-      await loadDashboard()
-    } catch (err) {
-      alert(err instanceof Error ? err.message : 'Failed to resolve')
-    } finally {
-      setResolvingFailure(null)
-    }
+  const resolveFailure = (failureId: number) => {
+    setPendingConfirm({ kind: 'resolve-failure', failureId })
   }
 
-  const retryFailure = async (failureId: number) => {
-    if (!confirm('Retry posting this event through PostingService?')) return
-    setRetryingFailure(failureId)
-    try {
-      await accountingApi.retryFailure(failureId)
-      await refreshAll()
-    } catch (err) {
-      const raw = err instanceof Error ? err.message : 'Failed to retry'
-      const explained = explainPostingError(raw.replace(/^Retry failed:\s*/i, ''))
-      alert(`${explained.title}\n\n${explained.hint}`)
-      await loadFailures()
-      await loadDashboard()
-    } finally {
-      setRetryingFailure(null)
+  const retryFailure = (failureId: number) => {
+    setPendingConfirm({ kind: 'retry-failure', failureId })
+  }
+
+  const runConfirmedAction = async () => {
+    if (!pendingConfirm) return
+    const action = pendingConfirm
+    if (action.kind === 'close-period') {
+      setClosingPeriod(action.periodLabel)
+      try {
+        await accountingApi.closePeriod(action.periodLabel)
+        await refreshAll()
+        toast.success(`Period ${action.periodLabel} closed`)
+        setPendingConfirm(null)
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : 'Failed to close period')
+      } finally {
+        setClosingPeriod(null)
+      }
+      return
+    }
+    if (action.kind === 'resolve-failure') {
+      setResolvingFailure(action.failureId)
+      try {
+        await accountingApi.resolveFailure(action.failureId)
+        await loadFailures()
+        await loadDashboard()
+        toast.success('Failure marked resolved')
+        setPendingConfirm(null)
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : 'Failed to resolve')
+      } finally {
+        setResolvingFailure(null)
+      }
+      return
+    }
+    if (action.kind === 'retry-failure') {
+      setRetryingFailure(action.failureId)
+      try {
+        await accountingApi.retryFailure(action.failureId)
+        await refreshAll()
+        toast.success('Event posted to ledger')
+        setPendingConfirm(null)
+      } catch (err) {
+        const raw = err instanceof Error ? err.message : 'Failed to retry'
+        const explained = explainPostingError(raw.replace(/^Retry failed:\s*/i, ''))
+        toast.error(explained.title, { description: explained.hint })
+        await loadFailures()
+        await loadDashboard()
+        setPendingConfirm(null)
+      } finally {
+        setRetryingFailure(null)
+      }
     }
   }
 
@@ -908,19 +939,23 @@ export default function AccountingLedgerPage() {
             </div>
           )}
 
-          {entriesTotal > 10 && !entriesLoading && (
+          {entriesTotal > 0 && !entriesLoading && (
             <div style={{ marginTop: 16 }}>
               <PaginationBar
+                hideWhenEmpty={false}
                 pagination={{
                   page: entriesPage,
-                  pageSize: 10,
-                  totalPages: Math.ceil(entriesTotal / 10),
+                  pageSize: entriesPageSize,
+                  totalPages: Math.max(1, Math.ceil(entriesTotal / entriesPageSize)),
                   totalItems: entriesTotal,
-                  firstItem: entriesTotal === 0 ? 0 : (entriesPage - 1) * 10 + 1,
-                  lastItem: Math.min(entriesPage * 10, entriesTotal),
-                  pageSizeOptions: [10] as const,
+                  firstItem: entriesTotal === 0 ? 0 : (entriesPage - 1) * entriesPageSize + 1,
+                  lastItem: Math.min(entriesPage * entriesPageSize, entriesTotal),
+                  pageSizeOptions: [10, 25, 50, 100] as const,
                   setPage: setEntriesPage,
-                  setPageSize: () => {},
+                  setPageSize: (size) => {
+                    setEntriesPageSize(size)
+                    setEntriesPage(1)
+                  },
                 }}
               />
             </div>
@@ -1084,6 +1119,35 @@ export default function AccountingLedgerPage() {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={pendingConfirm !== null}
+        onOpenChange={(open) => { if (!open) setPendingConfirm(null) }}
+        title={
+          pendingConfirm?.kind === 'close-period'
+            ? `Close period ${pendingConfirm.periodLabel}?`
+            : pendingConfirm?.kind === 'resolve-failure'
+              ? 'Mark failure as resolved?'
+              : 'Retry posting event?'
+        }
+        description={
+          pendingConfirm?.kind === 'close-period'
+            ? `Closing ${pendingConfirm.periodLabel} cannot be undone. Future postings will route to the next open period.`
+            : pendingConfirm?.kind === 'resolve-failure'
+              ? 'This will remove the failure from the pending queue without creating the missing journal entry.'
+              : 'This will re-run the event through PostingService to create the missing journal entry.'
+        }
+        confirmLabel={
+          pendingConfirm?.kind === 'close-period'
+            ? 'Close period'
+            : pendingConfirm?.kind === 'resolve-failure'
+              ? 'Mark resolved'
+              : 'Retry posting'
+        }
+        destructive={pendingConfirm?.kind !== 'retry-failure'}
+        busy={closingPeriod !== null || resolvingFailure !== null || retryingFailure !== null}
+        onConfirm={runConfirmedAction}
+      />
     </div>
   )
 }

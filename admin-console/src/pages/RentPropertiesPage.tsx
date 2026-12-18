@@ -95,6 +95,8 @@ export default function RentPropertiesPage() {
     lateFeeType: 'NONE',
     lateFeeAmount: '',
     platformFeeOverride: '',
+    managementFeePercent: '',
+    platformSharePercent: '',
   })
 
   // ── QR copy ───────────────────────────────────────────────────────────────
@@ -139,6 +141,8 @@ export default function RentPropertiesPage() {
           lateFeeType: d.property.lateFeeType ?? 'NONE',
           lateFeeAmount: d.property.lateFeeAmount ? String(d.property.lateFeeAmount) : '',
           platformFeeOverride: d.property.platformFeeOverride ? String(d.property.platformFeeOverride) : '',
+          managementFeePercent: d.property.managementFeePercent ? String(d.property.managementFeePercent) : '',
+          platformSharePercent: d.property.platformSharePercent ? String(d.property.platformSharePercent) : '',
         })
       })
       .catch((err) => toast.error(err instanceof Error ? err.message : 'Failed to load property'))
@@ -154,6 +158,8 @@ export default function RentPropertiesPage() {
         lateFeeType: feeForm.lateFeeType,
         lateFeeAmount: Number(feeForm.lateFeeAmount) || 0,
         platformFeeOverride: Number(feeForm.platformFeeOverride) || 0,
+        managementFeePercent: Math.max(0, Math.min(100, Number(feeForm.managementFeePercent) || 0)),
+        platformSharePercent: Math.max(0, Math.min(100, Math.round(Number(feeForm.platformSharePercent) || 0))),
       })
       toast.success('Fee configuration saved')
       setEditingFees(false)
@@ -418,7 +424,13 @@ export default function RentPropertiesPage() {
                     {[
                       { label: 'Late fee type',   value: detail.property.lateFeeType },
                       { label: 'Late fee amount', value: fmtLateFee(detail.property.lateFeeType, detail.property.lateFeeAmount) },
-                      { label: 'Platform fee',    value: fmtPlatformFee(detail.property.platformFeeOverride) },
+                      { label: 'Platform fee (flat)', value: fmtPlatformFee(detail.property.platformFeeOverride) },
+                      { label: 'Manager fee (% of rent)', value: `${detail.property.managementFeePercent ?? 0}%` },
+                      { label: 'Koddly share of manager cut', value: `${detail.property.platformSharePercent ?? 0}%` },
+                      {
+                        label: 'Effective Koddly % of rent',
+                        value: `${(((detail.property.managementFeePercent ?? 0) * (detail.property.platformSharePercent ?? 0)) / 100).toFixed(2)}%`,
+                      },
                     ].map((r) => (
                       <div key={r.label} style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 14px', background: 'var(--muted)', borderRadius: 8 }}>
                         <span style={{ fontSize: 13, color: 'var(--muted-foreground)' }}>{r.label}</span>
@@ -461,6 +473,18 @@ export default function RentPropertiesPage() {
                       <Label>Platform fee override (UGX)</Label>
                       <Input type="number" min={0} step={500} value={feeForm.platformFeeOverride} onChange={(e) => setFeeForm((f) => ({ ...f, platformFeeOverride: e.target.value }))} className="h-9 text-sm w-40" aria-label="Platform fee override (UGX)" />
                       <p style={{ margin: 0, fontSize: 11, color: 'var(--muted-foreground)' }}>0 = use platform-wide default.</p>
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                      <div style={{ display: 'grid', gap: 6 }}>
+                        <Label>Manager fee (% of rent)</Label>
+                        <Input type="number" min={0} max={100} step={0.5} value={feeForm.managementFeePercent} onChange={(e) => setFeeForm((f) => ({ ...f, managementFeePercent: e.target.value }))} className="h-9 text-sm" placeholder="e.g. 10 or 15" aria-label="Manager fee (% of rent)" />
+                        <p style={{ margin: 0, fontSize: 11, color: 'var(--muted-foreground)' }}>Cut taken by manager from rent.</p>
+                      </div>
+                      <div style={{ display: 'grid', gap: 6 }}>
+                        <Label>Koddly share of cut (%)</Label>
+                        <Input type="number" min={0} max={100} step={1} value={feeForm.platformSharePercent} onChange={(e) => setFeeForm((f) => ({ ...f, platformSharePercent: e.target.value }))} className="h-9 text-sm" placeholder="e.g. 20 or 100" aria-label="Koddly share of cut (%)" />
+                        <p style={{ margin: 0, fontSize: 11, color: 'var(--muted-foreground)' }}>Deducted from manager&apos;s cut (account-level).</p>
+                      </div>
                     </div>
                     <div style={{ display: 'flex', gap: 8 }}>
                       <Button size="sm" className="gap-1" disabled={feeSaving} onClick={() => void saveFees()}>

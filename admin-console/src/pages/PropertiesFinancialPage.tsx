@@ -67,21 +67,26 @@ export default function PropertiesFinancialPage() {
         </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 16, marginBottom: 24 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 16, marginBottom: 24 }}>
         <div className="admin-metric-card" style={{ borderTop: '3px solid var(--chart-1)' }}>
           <span className="metric-label">Total Rent Collected</span>
           <span className="metric-value">{ugx(summary.totalCollectedAllTime)}</span>
-          <span className="metric-sub">All time</span>
+          <span className="metric-sub">All time · {summary.totalPayments} payments</span>
         </div>
         <div className="admin-metric-card" style={{ borderTop: '3px solid var(--chart-2)' }}>
-          <span className="metric-label">This Month</span>
+          <span className="metric-label">This Month Rent</span>
           <span className="metric-value">{ugx(summary.collectedThisMonth)}</span>
           <span className="metric-sub">Cash received · {summary.currentPeriod}</span>
         </div>
+        <div className="admin-metric-card" style={{ borderTop: '3px solid #16a34a' }}>
+          <span className="metric-label">Koddly Platform Cut</span>
+          <span className="metric-value" style={{ color: '#16a34a' }}>{ugx(summary.platformCutAllTime ?? 0)}</span>
+          <span className="metric-sub">This month: {ugx(summary.platformCutThisMonth ?? 0)}</span>
+        </div>
         <div className="admin-metric-card" style={{ borderTop: '3px solid var(--chart-3)' }}>
-          <span className="metric-label">Properties</span>
-          <span className="metric-value">{summary.totalProperties}</span>
-          <span className="metric-sub">{summary.activeTenants} active tenants</span>
+          <span className="metric-label">Manager Cuts</span>
+          <span className="metric-value">{ugx(summary.managementCutAllTime ?? 0)}</span>
+          <span className="metric-sub">{summary.totalProperties} properties · {summary.activeTenants} tenants</span>
         </div>
       </div>
 
@@ -123,6 +128,38 @@ export default function PropertiesFinancialPage() {
           </div>
         </div>
       </div>
+
+      {summary.perPropertyRevenue && summary.perPropertyRevenue.length > 0 && (
+        <div className="admin-card" style={{ marginTop: 20 }}>
+          <div className="admin-card-header">
+            <h3>Per-Property Revenue &amp; Koddly Cut</h3>
+            <p>Gross rent collected, manager fee %, Koddly share %, and deducted platform revenue</p>
+          </div>
+          <div className="admin-table-wrap">
+            <table style={{ width: '100%', fontSize: 13, borderCollapse: 'collapse' }}>
+              <thead>
+                <tr style={{ borderBottom: '1px solid var(--border)' }}>
+                  {['Property', 'Mgmt %', 'Koddly Share %', 'Gross Rent', 'Manager Cut', 'Koddly Revenue'].map((h) => (
+                    <th key={h} style={{ padding: '8px 16px', textAlign: 'left', fontSize: 10, fontWeight: 600, letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--muted-foreground)' }}>{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {summary.perPropertyRevenue.map((row) => (
+                  <tr key={row.propertyId} style={{ borderBottom: '1px solid var(--border)' }}>
+                    <td style={{ padding: '10px 16px', fontWeight: 600 }}>{row.propertyName}</td>
+                    <td style={{ padding: '10px 16px', fontFamily: 'monospace' }}>{row.managementFeePercent ?? 0}%</td>
+                    <td style={{ padding: '10px 16px', fontFamily: 'monospace' }}>{row.platformSharePercent ?? 0}%</td>
+                    <td style={{ padding: '10px 16px', fontFamily: 'monospace' }}>{ugx(row.totalCollected)}</td>
+                    <td style={{ padding: '10px 16px', fontFamily: 'monospace' }}>{ugx(row.managementCut ?? 0)}</td>
+                    <td style={{ padding: '10px 16px', fontFamily: 'monospace', fontWeight: 700, color: '#16a34a' }}>{ugx(row.platformCut ?? 0)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

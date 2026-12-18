@@ -736,12 +736,21 @@ export interface RentPropertyRevenue {
   propertyId: string
   propertyName: string
   totalCollected: number
+  managementCut?: number
+  platformCut?: number
+  managementFeePercent?: number
+  platformSharePercent?: number
 }
 
 export interface RentAccountingSummary {
   totalCollectedAllTime: number
   collectedThisMonth: number
   collectedLastMonth: number
+  platformCutAllTime?: number
+  platformCutThisMonth?: number
+  platformCutLastMonth?: number
+  managementCutAllTime?: number
+  managementCutThisMonth?: number
   totalPayments: number
   overdueCharges: number
   unpaidCharges: number
@@ -801,6 +810,8 @@ export interface AdminPropertyDetail {
     lateFeeType: string
     lateFeeAmount: number
     platformFeeOverride: number
+    managementFeePercent?: number
+    platformSharePercent?: number
     unitCount: number
     activeTenantsCount: number
     createdAt: string
@@ -817,6 +828,8 @@ export interface UpdatePropertyFeesRequest {
   lateFeeType?: string
   lateFeeAmount?: number
   platformFeeOverride?: number
+  managementFeePercent?: number
+  platformSharePercent?: number
 }
 
 /** Admin KYC: create a property-manager company account + attestation email. */

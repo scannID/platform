@@ -306,7 +306,7 @@ export default function RentAddManagerPage() {
             </Select>
           </div>
           <div className="space-y-2">
-            <Label htmlFor="commissionPercent">Commission share (%)</Label>
+            <Label htmlFor="commissionPercent">Koddly share of their cut (%)</Label>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
               <Input
                 id="commissionPercent"
@@ -319,13 +319,13 @@ export default function RentAddManagerPage() {
                   set('commissionPercent', Math.max(0, Math.min(100, Number(e.target.value) || 0)))
                 }
                 className="w-24"
-                aria-label="Commission share percent"
+                aria-label="Koddly share of their cut percent"
                 disabled={submitting}
               />
               <span className="text-xs text-muted-foreground">
                 {form.commissionPercent > 0
-                  ? `Manager receives ${form.commissionPercent}% of the platform fee. Platform keeps ${100 - form.commissionPercent}%.`
-                  : 'Platform keeps 100% of the platform fee (default).'}
+                  ? `Koddly deducts ${form.commissionPercent}% from this company's management cut (company keeps ${100 - form.commissionPercent}%). Set 100% for a Koddly-managed platform account.`
+                  : '0% — Koddly takes no share of their management cut.'}
               </span>
             </div>
           </div>

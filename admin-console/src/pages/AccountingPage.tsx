@@ -1,6 +1,8 @@
 import { useEffect, useState, Fragment } from 'react'
 import { TrendingUp, TrendingDown, Building2, Ticket, Store, AlertCircle, BookOpen, ChevronDown, ChevronRight, CheckCircle2, XCircle } from 'lucide-react'
+import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
+import { ConfirmDialog } from '../components/ConfirmDialog'
 import { InlineSpinner } from '../components/LoadingSpinner'
 import MonthlyRevenueDonut from '../components/MonthlyRevenueDonut'
 import { PaginationBar } from '../components/PaginationBar'
@@ -100,6 +102,11 @@ function LedgerAccounting() {
 
   const [entriesPage, setEntriesPage] = useState(0)
   const [failuresPage, setFailuresPage] = useState(0)
+  const [pendingConfirm, setPendingConfirm] = useState<
+    | { kind: 'close-period'; label: string }
+    | { kind: 'resolve-failure'; id: number }
+    | null
+  >(null)
   const pageSize = 10
 
   const currentPeriod = periods.find(p => p.status === 'OPEN')?.periodLabel ?? dashboard?.currentPeriod
@@ -153,27 +160,39 @@ function LedgerAccounting() {
     }
   }
 
-  async function handleClosePeriod(label: string) {
-    if (!confirm(`Close period ${label}? This is irreversible. All future postings will route to the next open period.`)) return
-    setClosingPeriod(label)
-    try {
-      await accountingApi.closePeriod(label)
-      await loadData()
-    } catch (e) {
-      alert(e instanceof Error ? e.message : 'Failed to close period')
-    } finally {
-      setClosingPeriod(null)
-    }
+  function handleClosePeriod(label: string) {
+    setPendingConfirm({ kind: 'close-period', label })
   }
 
-  async function handleResolveFailure(id: number) {
-    if (!confirm('Mark this failure as resolved? It will be removed from the pending queue.')) return
-    setResolvingFailure(id)
+  function handleResolveFailure(id: number) {
+    setPendingConfirm({ kind: 'resolve-failure', id })
+  }
+
+  async function runConfirmedAction() {
+    if (!pendingConfirm) return
+    const action = pendingConfirm
+    if (action.kind === 'close-period') {
+      setClosingPeriod(action.label)
+      try {
+        await accountingApi.closePeriod(action.label)
+        await loadData()
+        toast.success(`Period ${action.label} closed`)
+        setPendingConfirm(null)
+      } catch (e) {
+        toast.error(e instanceof Error ? e.message : 'Failed to close period')
+      } finally {
+        setClosingPeriod(null)
+      }
+      return
+    }
+    setResolvingFailure(action.id)
     try {
-      await accountingApi.resolveFailure(id)
+      await accountingApi.resolveFailure(action.id)
       await loadData()
+      toast.success('Failure marked resolved')
+      setPendingConfirm(null)
     } catch (e) {
-      alert(e instanceof Error ? e.message : 'Failed to resolve')
+      toast.error(e instanceof Error ? e.message : 'Failed to resolve')
     } finally {
       setResolvingFailure(null)
     }
@@ -447,6 +466,25 @@ function LedgerAccounting() {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={pendingConfirm !== null}
+        onOpenChange={(open) => { if (!open) setPendingConfirm(null) }}
+        title={
+          pendingConfirm?.kind === 'close-period'
+            ? `Close period ${pendingConfirm.label}?`
+            : 'Mark failure as resolved?'
+        }
+        description={
+          pendingConfirm?.kind === 'close-period'
+            ? `Closing ${pendingConfirm.label} is irreversible. All future postings will route to the next open period.`
+            : 'It will be removed from the pending queue without creating the missing entry.'
+        }
+        confirmLabel={pendingConfirm?.kind === 'close-period' ? 'Close period' : 'Mark resolved'}
+        destructive
+        busy={closingPeriod !== null || resolvingFailure !== null}
+        onConfirm={runConfirmedAction}
+      />
     </div>
   )
 }
@@ -736,10 +774,11 @@ function PropertiesAccounting() {
       <SectionHeader title="Properties" desc="Rent collections, overdue charges and tenant payments across all properties" color="#f59e0b" icon={<Building2 size={18} />} />
 
       {/* KPI row */}
-      <div className="admin-metric-grid cols-3">
+      <div className="admin-metric-grid cols-4">
         <MetricCard label="Collected (all time)" value={short(data.totalCollectedAllTime) + ' UGX'} sub="Total rent payments received" icon={<Building2 size={16} />} color="#f59e0b" />
         <MetricCard label="This month" value={short(data.collectedThisMonth) + ' UGX'} sub={`Cash received · ${data.currentPeriod}`} icon={<Building2 size={16} />} color="#f59e0b" change={mom} />
-        <MetricCard label="Total payments" value={data.totalPayments.toLocaleString()} sub="Completed rent transactions" icon={<Building2 size={16} />} color="#f59e0b" />
+        <MetricCard label="Koddly platform cut" value={short(data.platformCutAllTime ?? 0) + ' UGX'} sub={`This month: ${short(data.platformCutThisMonth ?? 0)} UGX`} icon={<TrendingUp size={16} />} color="#16a34a" />
+        <MetricCard label="Manager cuts" value={short(data.managementCutAllTime ?? 0) + ' UGX'} sub={`${data.totalPayments.toLocaleString()} completed payments`} icon={<Building2 size={16} />} color="#8b5cf6" />
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
@@ -802,31 +841,24 @@ function PropertiesAccounting() {
           <table style={{ width: '100%', fontSize: 13, borderCollapse: 'collapse' }}>
             <thead>
               <tr style={{ borderBottom: '1px solid var(--border)' }}>
-                {['Property', 'Total collected', 'Share'].map((h) => (
+                {['Property', 'Mgmt %', 'Koddly Share %', 'Gross collected', 'Manager cut', 'Koddly cut'].map((h) => (
                   <th key={h} style={{ padding: '8px 16px', textAlign: 'left', fontSize: 10, fontWeight: 500, letterSpacing: '0.1em', textTransform: 'uppercase', color: 'var(--muted-foreground)' }}>{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
               {propPagination.pageItems.length === 0 ? (
-                <tr><td colSpan={3} style={{ padding: 16, color: 'var(--muted-foreground)' }}>No payment data yet.</td></tr>
-              ) : propPagination.pageItems.map((p) => {
-                const share = data.totalCollectedAllTime > 0 ? Math.round(p.totalCollected / data.totalCollectedAllTime * 100) : 0
-                return (
-                  <tr key={p.propertyId} style={{ borderBottom: '1px solid var(--border)' }}>
-                    <td style={{ padding: '10px 16px', fontWeight: 600 }}>{p.propertyName}</td>
-                    <td style={{ padding: '10px 16px', fontFamily: 'monospace', fontWeight: 700, color: '#f59e0b' }}>{ugx(p.totalCollected)}</td>
-                    <td style={{ padding: '10px 16px' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <div style={{ width: 60, height: 5, background: 'var(--muted)', borderRadius: 3, overflow: 'hidden' }}>
-                          <div style={{ height: '100%', width: `${share}%`, background: '#f59e0b', borderRadius: 3 }} />
-                        </div>
-                        <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>{share}%</span>
-                      </div>
-                    </td>
-                  </tr>
-                )
-              })}
+                <tr><td colSpan={6} style={{ padding: 16, color: 'var(--muted-foreground)' }}>No payment data yet.</td></tr>
+              ) : propPagination.pageItems.map((p) => (
+                <tr key={p.propertyId} style={{ borderBottom: '1px solid var(--border)' }}>
+                  <td style={{ padding: '10px 16px', fontWeight: 600 }}>{p.propertyName}</td>
+                  <td style={{ padding: '10px 16px', fontFamily: 'monospace' }}>{p.managementFeePercent ?? 0}%</td>
+                  <td style={{ padding: '10px 16px', fontFamily: 'monospace' }}>{p.platformSharePercent ?? 0}%</td>
+                  <td style={{ padding: '10px 16px', fontFamily: 'monospace', fontWeight: 700, color: '#f59e0b' }}>{ugx(p.totalCollected)}</td>
+                  <td style={{ padding: '10px 16px', fontFamily: 'monospace' }}>{ugx(p.managementCut ?? 0)}</td>
+                  <td style={{ padding: '10px 16px', fontFamily: 'monospace', fontWeight: 700, color: '#16a34a' }}>{ugx(p.platformCut ?? 0)}</td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>
