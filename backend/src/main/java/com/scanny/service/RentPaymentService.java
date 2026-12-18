@@ -505,11 +505,15 @@ public class RentPaymentService {
         long chargeTotal = requestedAmount + platformFee;
 
         // 4. Create pending payment record (rent portion separate from platform fee)
+        long mgmtFee = property.computeManagementFee(requestedAmount);
+        long platCut = property.computePlatformCut(mgmtFee);
         RentPayment payment = new RentPayment();
         payment.setCharge(charge);
         payment.setTransactionRef(transactionRef);
         payment.setAmount(requestedAmount);
         payment.setPlatformFeeAmount(platformFee);
+        payment.setManagementFeeAmount(mgmtFee);
+        payment.setPlatformCutAmount(platCut);
         payment.setCurrency(property.getCurrency());
         payment.setPaymentMethod(RentPaymentMethod.MOMO);
         payment.setStatus(RentPaymentStatus.Pending);
@@ -774,6 +778,8 @@ public class RentPaymentService {
             }
             // Platform fee is charged once on the first payment of the group.
             long feeOnThis = (i == 0) ? platformFee : 0L;
+            long mgmtFee = property.computeManagementFee(amount);
+            long platCut = property.computePlatformCut(mgmtFee);
 
             RentPayment payment = new RentPayment();
             payment.setCharge(charge);
@@ -781,6 +787,8 @@ public class RentPaymentService {
             payment.setPaymentGroupRef(baseRef);
             payment.setAmount(amount);
             payment.setPlatformFeeAmount(feeOnThis);
+            payment.setManagementFeeAmount(mgmtFee);
+            payment.setPlatformCutAmount(platCut);
             payment.setCurrency(property.getCurrency());
             payment.setPaymentMethod(RentPaymentMethod.MOMO);
             payment.setStatus(RentPaymentStatus.Pending);
@@ -965,7 +973,7 @@ public class RentPaymentService {
         try {
             RentCharge chg    = chargeRepository.findById(payment.getCharge().getId()).orElse(null);
             long gross        = payment.getTotalCharged();
-            long platformFee  = payment.getPlatformFeeAmount();
+            long platformFee  = payment.getPlatformFeeAmount() + payment.getPlatformCutAmount();
             long net          = Math.max(0L, gross - platformFee);
             String propId     = chg != null && chg.getUnit() != null
                     && chg.getUnit().getProperty() != null

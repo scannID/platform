@@ -160,17 +160,53 @@ public interface RentPaymentRepository extends JpaRepository<RentPayment, Long> 
     @Query("SELECT COALESCE(SUM(p.amount), 0) FROM RentPayment p WHERE p.status = 'Completed'")
     long sumCollectedAllTime();
 
+    /** Platform-wide total Koddly platform cut deducted from management fees (all time). */
+    @Query("SELECT COALESCE(SUM(p.platformCutAmount), 0) FROM RentPayment p WHERE p.status = 'Completed'")
+    long sumPlatformCutAllTime();
+
+    /** Platform-wide total Koddly platform cut in [from, to) by paidAt. */
+    @Query("""
+        SELECT COALESCE(SUM(p.platformCutAmount), 0)
+        FROM RentPayment p
+        WHERE p.status = com.scanny.model.enums.RentPaymentStatus.Completed
+          AND p.paidAt IS NOT NULL
+          AND p.paidAt >= :from
+          AND p.paidAt < :to
+        """)
+    long sumPlatformCutBetween(@Param("from") Instant from, @Param("to") Instant to);
+
+    /** Platform-wide total management cuts (all time). */
+    @Query("SELECT COALESCE(SUM(p.managementFeeAmount), 0) FROM RentPayment p WHERE p.status = 'Completed'")
+    long sumManagementFeeAllTime();
+
+    /** Platform-wide total management cuts in [from, to) by paidAt. */
+    @Query("""
+        SELECT COALESCE(SUM(p.managementFeeAmount), 0)
+        FROM RentPayment p
+        WHERE p.status = com.scanny.model.enums.RentPaymentStatus.Completed
+          AND p.paidAt IS NOT NULL
+          AND p.paidAt >= :from
+          AND p.paidAt < :to
+        """)
+    long sumManagementFeeBetween(@Param("from") Instant from, @Param("to") Instant to);
+
     /** Count of completed rent payments. */
     long countByStatus(RentPaymentStatus status);
 
-    /** Per-property revenue summary for the accounting view. */
+    /** Per-property revenue summary for the accounting view (with management & Koddly cuts). */
     @Query("""
-        SELECT u.property.id, u.property.name, COALESCE(SUM(p.amount), 0)
+        SELECT u.property.id, u.property.name,
+               COALESCE(SUM(p.amount), 0),
+               COALESCE(SUM(p.managementFeeAmount), 0),
+               COALESCE(SUM(p.platformCutAmount), 0),
+               u.property.managementFeePercent,
+               COALESCE(a.commissionPercent, 0)
         FROM RentPayment p
         JOIN p.charge c
         JOIN c.unit u
+        LEFT JOIN u.property.ownerAccount a
         WHERE p.status = 'Completed'
-        GROUP BY u.property.id, u.property.name
+        GROUP BY u.property.id, u.property.name, u.property.managementFeePercent, a.commissionPercent
         ORDER BY SUM(p.amount) DESC
         """)
     List<Object[]> sumCollectedPerProperty();

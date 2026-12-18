@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from 'react'
+import { type FormEvent, useCallback, useEffect, useState } from 'react'
+import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { rentDashboardApi } from '../api'
 import type { DepositLedgerResponse, RentUnit, UnitDashboardRow } from '../types'
 import { money, periodDisplay } from './format'
-import { btnPrimaryStyle, btnSecondaryStyle } from './styles'
+import { btnPrimaryStyle, btnSecondaryStyle, fieldInputStyle, fieldLabelStyle } from './styles'
 import { ModalShell } from './opsShared'
 import { QRCodePanel } from './QRCodePanel'
 import { StatusBadge } from './StatusBadge'
@@ -67,43 +68,52 @@ export function UnitSheet({
     void loadLedger()
   }, [loadLedger])
 
-  async function removeTenant() {
+  const [confirmDeactivate, setConfirmDeactivate] = useState(false)
+  const [partialRefundOpen, setPartialRefundOpen] = useState(false)
+  const [partialAmount, setPartialAmount] = useState('')
+  const [partialNote, setPartialNote] = useState('Partial security deposit refund')
+
+  function removeTenant() {
     if (!tenant) return
-    if (!window.confirm('Deactivate this tenant?')) return
+    setConfirmDeactivate(true)
+  }
+
+  async function confirmRemoveTenant() {
+    if (!tenant) return
     setBusy(true)
     setErr(null)
     try {
       await rentDashboardApi.deactivateTenant(propertyId, unit.id, tenant.id)
+      setConfirmDeactivate(false)
       onChanged()
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Could not deactivate tenant')
+      setConfirmDeactivate(false)
     } finally {
       setBusy(false)
     }
   }
 
-  async function refundDeposit(full: boolean) {
+  async function submitRefund(amount: number, note: string, full: boolean) {
     if (!ledger || ledger.depositHeld <= 0) return
-    const amount = full
-      ? ledger.depositHeld
-      : Number(window.prompt(`Refund amount (held ${ledger.depositHeld.toLocaleString()} ${currency})`, String(ledger.depositHeld)))
-    if (!Number.isFinite(amount) || amount <= 0) return
+    if (!Number.isFinite(amount) || amount <= 0) {
+      setErr('Enter a refund amount greater than 0')
+      return
+    }
     if (amount > ledger.depositHeld) {
       setErr(`Amount exceeds deposit held (${ledger.depositHeld.toLocaleString()} ${currency})`)
       return
     }
-    const note = full
-      ? 'Full security deposit refunded'
-      : (window.prompt('Refund note (optional)', 'Partial security deposit refund') ?? 'Partial security deposit refund')
     setBusy(true)
     setErr(null)
     try {
       const res = await rentDashboardApi.addDepositLedgerEntry(propertyId, unit.id, {
         entryType: 'REFUND',
         amount: Math.round(amount),
-        note: note || undefined,
+        note: note.trim() || undefined,
       })
       setLedger(res)
+      setPartialRefundOpen(false)
       setFlash(full ? 'Security deposit marked refunded.' : 'Partial refund recorded.')
       onChanged()
     } catch (e) {
@@ -113,10 +123,28 @@ export function UnitSheet({
     }
   }
 
+  async function refundDeposit(full: boolean) {
+    if (!ledger || ledger.depositHeld <= 0) return
+    if (full) {
+      await submitRefund(ledger.depositHeld, 'Full security deposit refunded', true)
+      return
+    }
+    setPartialAmount(String(ledger.depositHeld))
+    setPartialNote('Partial security deposit refund')
+    setErr(null)
+    setPartialRefundOpen(true)
+  }
+
+  function handlePartialRefundSubmit(e: FormEvent) {
+    e.preventDefault()
+    void submitRefund(Number(partialAmount), partialNote, false)
+  }
+
   const status = ledger?.status ?? 'NONE'
   const statusColor = depositStatusColor(status)
 
   return (
+    <>
     <ModalShell title={`Unit ${unit.unitNumber}`} subtitle={unit.floor || 'No floor'} onClose={onClose} width={780} padding={28}>
       {err && <p className="scanny-error" style={{ marginBottom: 14, fontSize: 13 }}>{err}</p>}
       {flash && <p className="scanny-hint scanny-hint-ok" style={{ marginBottom: 14 }}>{flash}</p>}
@@ -327,5 +355,74 @@ export function UnitSheet({
         </div>
       </div>
     </ModalShell>
+
+    <ConfirmDialog
+      open={confirmDeactivate}
+      onOpenChange={(open) => { if (!open) setConfirmDeactivate(false) }}
+      title="Deactivate tenant?"
+      description="This tenant will be deactivated and will no longer be able to pay via their link."
+      confirmLabel="Deactivate"
+      destructive
+      busy={busy}
+      onConfirm={confirmRemoveTenant}
+    />
+
+    {partialRefundOpen && ledger && (
+      <ModalShell
+        title="Partial security deposit refund"
+        subtitle={`Deposit held: ${ledger.depositHeld.toLocaleString()} ${currency}`}
+        onClose={() => { if (!busy) setPartialRefundOpen(false) }}
+        width={400}
+      >
+        <form onSubmit={handlePartialRefundSubmit} style={{ display: 'grid', gap: 12 }}>
+          <label style={{ display: 'grid', gap: 6 }}>
+            <span style={fieldLabelStyle}>Refund amount ({currency})</span>
+            <input
+              className="scanny-input"
+              type="number"
+              min={1}
+              max={ledger.depositHeld}
+              required
+              value={partialAmount}
+              onChange={(e) => setPartialAmount(e.target.value)}
+              style={fieldInputStyle}
+              disabled={busy}
+              autoFocus
+            />
+          </label>
+          <label style={{ display: 'grid', gap: 6 }}>
+            <span style={fieldLabelStyle}>Note (optional)</span>
+            <input
+              className="scanny-input"
+              type="text"
+              maxLength={500}
+              value={partialNote}
+              onChange={(e) => setPartialNote(e.target.value)}
+              style={fieldInputStyle}
+              disabled={busy}
+            />
+          </label>
+          {err && <p className="scanny-error" style={{ margin: 0 }}>{err}</p>}
+          <div style={{ display: 'flex', gap: 10 }}>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setPartialRefundOpen(false)}
+              style={{ ...btnSecondaryStyle, flex: 1, justifyContent: 'center' }}
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={busy}
+              style={{ ...btnPrimaryStyle, flex: 1, justifyContent: 'center' }}
+            >
+              {busy ? 'Saving…' : 'Record refund'}
+            </button>
+          </div>
+        </form>
+      </ModalShell>
+    )}
+    </>
   )
 }

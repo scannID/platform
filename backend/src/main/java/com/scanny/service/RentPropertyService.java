@@ -200,6 +200,7 @@ public class RentPropertyService {
         if (req.lateFeeAmount() != null)                           property.setLateFeeAmount(req.lateFeeAmount());
         if (req.gracePeriodDays() != null)                         property.setGracePeriodDays(req.gracePeriodDays());
         if (req.overdueAfterDays() != null)                        property.setOverdueAfterDays(req.overdueAfterDays());
+        if (req.managementFeePercent() != null)                    property.setManagementFeePercent(req.managementFeePercent());
         // platformFeeOverride / viewingFeeUgx / viewingsPaused are system settings: admin console only
         // (AdminRentController).
 
@@ -312,7 +313,8 @@ public class RentPropertyService {
                         property.getQrToken(),
                         customerUrl + "/rent/pay/" + property.getQrToken(),
                         (int) totalUnits, (int) occupied, property.getCreatedAt(),
-                        property.isViewingsPaused(), property.getViewingFeeUgx()),
+                        property.isViewingsPaused(), property.getViewingFeeUgx(),
+                        property.getManagementFeePercent(), property.getPlatformSharePercent()),
                 currentPeriod, totalUnits, occupied,
                 paid, unpaid, overdueCount, totalCollected,
                 rows, recentPayments, accessList);

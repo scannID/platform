@@ -357,11 +357,15 @@ public class RentChargeService {
                         req.reference(),
                         account.getId()));
 
+        long mgmtFee = property.computeManagementFee(req.amount());
+        long platCut = property.computePlatformCut(mgmtFee);
         RentPayment payment = new RentPayment();
         payment.setCharge(charge);
         payment.setTransactionRef(gatewayResult.transactionRef());
         payment.setAmount(req.amount());
         payment.setPlatformFeeAmount(0L);
+        payment.setManagementFeeAmount(mgmtFee);
+        payment.setPlatformCutAmount(platCut);
         payment.setCurrency(charge.getCurrency());
         payment.setPaymentMethod(method);
         payment.setStatus(RentPaymentStatus.Completed);

@@ -1,6 +1,7 @@
 ﻿import { ArrowLeft, Receipt, RotateCcw, Trash2, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { PaginationBar } from '../components/PaginationBar'
+import { ConfirmDialog } from '../components/ConfirmDialog'
 import { usePagination } from '../hooks/usePagination'
 import { KoddlyMark } from './KoddlyMark'
 import {
@@ -230,6 +231,7 @@ export function ReceiptsPanel({
   onClose: () => void
 }) {
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<CustomerReceipt | null>(null)
 
   useEffect(() => {
     if (!open) setSelectedId(null)
@@ -298,15 +300,7 @@ export function ReceiptsPanel({
                 onOpen={() => openReceipt(receipt.id)}
                 onDelete={
                   onDelete
-                    ? () => {
-                        if (
-                          window.confirm(
-                            `Delete receipt from ${receipt.businessName}? It will be removed from this device only.`,
-                          )
-                        ) {
-                          handleDelete(receipt.id)
-                        }
-                      }
+                    ? () => setDeleteTarget(receipt)
                     : undefined
                 }
               />
@@ -315,6 +309,25 @@ export function ReceiptsPanel({
           </div>
         )}
       </div>
+
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        onOpenChange={(next) => { if (!next) setDeleteTarget(null) }}
+        title="Delete receipt?"
+        description={
+          deleteTarget
+            ? `Delete receipt from ${deleteTarget.businessName}? It will be removed from this device only.`
+            : ''
+        }
+        confirmLabel="Delete"
+        destructive
+        onConfirm={() => {
+          if (deleteTarget) {
+            handleDelete(deleteTarget.id)
+            setDeleteTarget(null)
+          }
+        }}
+      />
     </div>
   )
 }

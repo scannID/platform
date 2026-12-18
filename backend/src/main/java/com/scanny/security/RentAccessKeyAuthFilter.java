@@ -36,9 +36,10 @@ public class RentAccessKeyAuthFilter extends OncePerRequestFilter {
         if (path == null) {
             return true;
         }
-        // Only consider dashboard routes (new + legacy alias).
+        // Only consider dashboard routes (new + legacy alias) and attachments.
         boolean dashboard = path.startsWith("/api/rent/dashboard")
-                || path.startsWith("/api/public/rent/dashboard");
+                || path.startsWith("/api/public/rent/dashboard")
+                || path.startsWith("/api/attachments");
         if (!dashboard) {
             return true;
         }

@@ -38,6 +38,10 @@ export interface RentProperty {
   viewingsPaused?: boolean
   /** Viewing fee in whole UGX. */
   viewingFeeUgx?: number
+  /** Manager's management fee percentage of rent collected (0–100). */
+  managementFeePercent?: number
+  /** Koddly's share (%) of the manager's cut (0–100, configured by platform). */
+  platformSharePercent?: number
   qrToken: string
   qrCodeUrl: string   // /rent/pay/:qrToken
   unitCount: number
@@ -81,6 +85,11 @@ export interface PropertyAccountingSummary {
   expenseCount: number
   from: string | null
   to: string | null
+  managementFeePercent?: number
+  platformSharePercent?: number
+  managementCut?: number
+  platformCut?: number
+  netManagerCut?: number
 }
 
 export interface PropertyAccountingEntry {
@@ -538,6 +547,8 @@ export interface UpdatePropertyRequest {
   viewingsPaused?: boolean
   /** Viewing fee in whole UGX. 0 = platform default. */
   viewingFeeUgx?: number
+  /** Manager's management fee percentage of rent collected (0–100). */
+  managementFeePercent?: number
 }
 
 export interface UpdateTenantRequest {

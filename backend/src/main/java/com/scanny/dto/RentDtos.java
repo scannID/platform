@@ -328,7 +328,9 @@ public final class RentDtos {
             /** Pause / resume the public viewing-fee flow. Null = no change. */
             Boolean viewingsPaused,
             /** Viewing fee in whole UGX. 0 = platform default (5000). Null = no change. */
-            @Min(0) Long viewingFeeUgx
+            @Min(0) Long viewingFeeUgx,
+            /** Manager's management fee percentage of rent collected (0–100). Null = no change. */
+            Double managementFeePercent
     ) {}
 
     /** Update a tenant's contact info or lease end date. */
@@ -385,7 +387,11 @@ public final class RentDtos {
             /** True when the public viewing-fee flow is paused. */
             boolean viewingsPaused,
             /** Viewing fee in whole UGX. */
-            long viewingFeeUgx
+            long viewingFeeUgx,
+            /** Manager's management fee percentage of rent collected (0–100). */
+            double managementFeePercent,
+            /** Koddly's share (%) of the manager's cut (0–100, from owning RentAccount). */
+            int platformSharePercent
     ) {
         public static PropertyResponse from(RentProperty p, String baseUrl) {
             int units = p.getUnits() != null ? p.getUnits().size() : 0;
@@ -401,7 +407,8 @@ public final class RentDtos {
                     p.getQrToken(),
                     baseUrl + "/rent/pay/" + p.getQrToken(),
                     units, (int) active, p.getCreatedAt(),
-                    p.isViewingsPaused(), p.getViewingFeeUgx());
+                    p.isViewingsPaused(), p.getViewingFeeUgx(),
+                    p.getManagementFeePercent(), p.getPlatformSharePercent());
         }
     }
 
@@ -1348,7 +1355,17 @@ public final class RentDtos {
             long paymentCount,
             long expenseCount,
             String from,
-            String to
+            String to,
+            /** Property manager's configured management fee % (0–100). */
+            double managementFeePercent,
+            /** Koddly's share (%) of the manager's cut (0–100). */
+            int platformSharePercent,
+            /** Total gross management cut earned on payments in this period. */
+            long managementCut,
+            /** Total Koddly platform deduction from the management cut in this period. */
+            long platformCut,
+            /** managementCut − platformCut (net to manager). */
+            long netManagerCut
     ) {}
 
     public record PropertyAccountingEntry(

@@ -110,6 +110,13 @@ public class RentProperty {
     private long platformFeeOverride = 0;
 
     /**
+     * Property manager's management fee percentage of rent collected (0–100, e.g. 10 or 15).
+     * Koddly's platform cut is calculated as {@code ownerAccount.commissionPercent}% of this management fee.
+     */
+    @Column(name = "management_fee_percent", nullable = false)
+    private double managementFeePercent = 0.0;
+
+    /**
      * Default grace period in days after the due date before a charge can be
      * marked overdue. Individual units can override this via {@code RentUnit.gracePeriodDays}.
      */
@@ -222,6 +229,27 @@ public class RentProperty {
 
     public long getPlatformFeeOverride()         { return platformFeeOverride; }
     public void setPlatformFeeOverride(long f)   { this.platformFeeOverride = Math.max(0, f); }
+
+    public double getManagementFeePercent()      { return managementFeePercent; }
+    public void setManagementFeePercent(double p){ this.managementFeePercent = Math.max(0.0, Math.min(100.0, p)); }
+
+    /** Koddly's share (%) of the manager's cut, configured on the owning RentAccount (0–100). */
+    public int getPlatformSharePercent() {
+        return ownerAccount != null ? ownerAccount.getCommissionPercent() : 0;
+    }
+
+    /** Computes the manager's gross management cut (in whole currency units) on a rent payment. */
+    public long computeManagementFee(long rentAmount) {
+        if (rentAmount <= 0 || managementFeePercent <= 0.0) return 0L;
+        return Math.round(rentAmount * managementFeePercent / 100.0);
+    }
+
+    /** Computes Koddly's deduction from the manager's gross cut. */
+    public long computePlatformCut(long managementFeeAmount) {
+        int share = getPlatformSharePercent();
+        if (managementFeeAmount <= 0 || share <= 0) return 0L;
+        return Math.round(managementFeeAmount * share / 100.0);
+    }
 
     public int getGracePeriodDays()              { return gracePeriodDays; }
     public void setGracePeriodDays(int d)        { this.gracePeriodDays = Math.max(0, d); }

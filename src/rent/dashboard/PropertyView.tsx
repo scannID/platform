@@ -19,6 +19,7 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet'
 import { PaginationBar } from '../../components/PaginationBar'
+import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { usePagination } from '../../hooks/usePagination'
 import type { PropertyDashboard, RentUnit, TenantSummary } from '../types'
 import AddTenantModal from '../AddTenantModal'
@@ -251,12 +252,20 @@ export function PropertyView({ propertyId, role, onBack, onDataChanged, initialT
     }
   }
 
-  async function handleDeactivateTenant(unitId: string, tenantId: string) {
-    if (!window.confirm('Deactivate this tenant? They will no longer be able to pay via their link.')) return
+  const [deactivateTarget, setDeactivateTarget] = useState<{ unitId: string; tenantId: string } | null>(null)
+
+  function handleDeactivateTenant(unitId: string, tenantId: string) {
+    setDeactivateTarget({ unitId, tenantId })
+  }
+
+  async function confirmDeactivateTenant() {
+    if (!deactivateTarget) return
+    const { unitId, tenantId } = deactivateTarget
     setTenantOpBusy(true)
     try {
       await rentDashboardApi.deactivateTenant(propertyId, unitId, tenantId)
       setManageTenantUnit(null)
+      setDeactivateTarget(null)
       await load()
       if (onDataChanged) onDataChanged()
     } catch (err) {
@@ -796,6 +805,17 @@ export function PropertyView({ propertyId, role, onBack, onDataChanged, initialT
           }}
         />
       )}
+
+      <ConfirmDialog
+        open={deactivateTarget !== null}
+        onOpenChange={(open) => { if (!open) setDeactivateTarget(null) }}
+        title="Deactivate tenant?"
+        description="They will no longer be able to pay via their link."
+        confirmLabel="Deactivate"
+        destructive
+        busy={tenantOpBusy}
+        onConfirm={confirmDeactivateTenant}
+      />
     </div>
   )
 }

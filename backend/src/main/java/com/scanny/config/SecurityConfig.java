@@ -160,6 +160,7 @@ public class SecurityConfig {
                 .requestMatchers("/api/catalog/**").hasAnyRole("MERCHANT", "STAFF_MANAGER", "STAFF")
                 .requestMatchers("/api/orders/**").hasAnyRole("MERCHANT", "ADMIN", "STAFF_MANAGER", "STAFF")
                 .requestMatchers("/api/receipts/**").hasAnyRole("MERCHANT", "ADMIN", "STAFF_MANAGER", "STAFF")
+                .requestMatchers("/api/attachments/**").hasAnyRole("MERCHANT", "ADMIN", "STAFF_MANAGER", "STAFF", "RENT_MANAGER")
                 .requestMatchers("/api/quick-payments/**").hasAnyRole("MERCHANT", "ADMIN")
                 .requestMatchers("/api/devices/**").hasAnyRole("MERCHANT", "ADMIN")
                 .requestMatchers("/api/admin/**").hasRole("ADMIN")

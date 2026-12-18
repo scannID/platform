@@ -2,6 +2,7 @@ import { type FormEvent, useEffect, useState } from 'react'
 import { rentDashboardApi } from '../api'
 import { CenteredDanceLoader } from './opsShared'
 import { PaginationBar } from '../../components/PaginationBar'
+import { AttachmentList } from '../../components/AttachmentList'
 import { usePagination } from '../../hooks/usePagination'
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table'
 import type { LeaseResponse, RentUnit, TenantSummary } from '../types'
@@ -40,6 +41,7 @@ export function LeasesTab({
   const [leases, setLeases] = useState<LeaseCache>({})
   const [action, setAction] = useState<Action | null>(null)
   const [checklist, setChecklist] = useState<{ row: LeaseRow; lease: LeaseResponse } | null>(null)
+  const [docsModal, setDocsModal] = useState<{ row: LeaseRow; lease: LeaseResponse } | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
 
   // Active lease for the visible page (404 → no active lease).
@@ -158,6 +160,7 @@ export function LeasesTab({
                         <button type="button" style={smallBtnStyle} disabled={disabled} onClick={() => setAction({ kind: 'notice', row, lease })}>Give notice</button>
                         <button type="button" style={{ ...smallBtnStyle, color: 'var(--destructive, #dc2626)' }} disabled={disabled} onClick={() => setAction({ kind: 'terminate', row, lease })}>Terminate</button>
                         <button type="button" style={smallBtnStyle} disabled={disabled} onClick={() => setChecklist({ row, lease })}>Checklist</button>
+                        <button type="button" style={smallBtnStyle} disabled={disabled} onClick={() => setDocsModal({ row, lease })}>Docs</button>
                       </div>
                     )}
                   </TableCell>
@@ -188,6 +191,22 @@ export function LeasesTab({
           initialType={checklist.lease.noticeGivenAt ? 'MOVE_OUT' : 'MOVE_IN'}
           onClose={() => setChecklist(null)}
         />
+      )}
+
+      {docsModal && (
+        <ModalShell
+          title="Lease documents"
+          subtitle={`${docsModal.row.tenant.name} · Unit ${docsModal.row.unit.unitNumber}`}
+          onClose={() => setDocsModal(null)}
+          width={520}
+        >
+          <AttachmentList
+            entityType="RENT_LEASE"
+            entityId={docsModal.lease.id}
+            allowedTypes={['CONTRACT', 'RECEIPT', 'OTHER']}
+            title="Signed lease & agreements"
+          />
+        </ModalShell>
       )}
     </div>
   )

@@ -63,6 +63,9 @@ public class RentAccountingService {
         List<RentPayment> payments = paymentRepository.findCompletedByPropertyIdAndPaidAtBetween(
                 propertyId, fromInst, toInst);
         long rentCollected = payments.stream().mapToLong(RentPayment::getAmount).sum();
+        long managementCut = payments.stream().mapToLong(RentPayment::getManagementFeeAmount).sum();
+        long platformCut = payments.stream().mapToLong(RentPayment::getPlatformCutAmount).sum();
+        long netManagerCut = Math.max(0L, managementCut - platformCut);
         long paymentCount = payments.size();
 
         long outstanding = 0;
@@ -100,7 +103,12 @@ public class RentAccountingService {
                 paymentCount,
                 expenseCount,
                 from != null ? from.toString() : null,
-                to != null ? to.toString() : null);
+                to != null ? to.toString() : null,
+                property.getManagementFeePercent(),
+                property.getPlatformSharePercent(),
+                managementCut,
+                platformCut,
+                netManagerCut);
     }
 
     @Transactional(readOnly = true)

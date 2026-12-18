@@ -93,6 +93,11 @@ public class AdminRentController {
         long totalCollectedAllTime = paymentRepository.sumCollectedAllTime();
         long collectedThisMonth    = paymentRepository.sumCollectedBetween(thisFrom, thisTo);
         long collectedLastMonth    = paymentRepository.sumCollectedBetween(lastFrom, lastTo);
+        long platformCutAllTime    = paymentRepository.sumPlatformCutAllTime();
+        long platformCutThisMonth  = paymentRepository.sumPlatformCutBetween(thisFrom, thisTo);
+        long platformCutLastMonth  = paymentRepository.sumPlatformCutBetween(lastFrom, lastTo);
+        long managementCutAllTime  = paymentRepository.sumManagementFeeAllTime();
+        long managementCutThisMonth = paymentRepository.sumManagementFeeBetween(thisFrom, thisTo);
         long totalPayments         = paymentRepository.countByStatus(com.scanny.model.enums.RentPaymentStatus.Completed);
         long overdueCharges        = chargeRepository.countByStatus(com.scanny.model.enums.RentChargeStatus.OVERDUE);
         long unpaidCharges         = chargeRepository.countByStatus(com.scanny.model.enums.RentChargeStatus.UNPAID);
@@ -100,21 +105,43 @@ public class AdminRentController {
         long activeTenants         = tenantRepository.countByActiveTrue();
 
         List<PropertyRevenue> perProperty = paymentRepository.sumCollectedPerProperty().stream()
-            .map(r -> new PropertyRevenue((String) r[0], (String) r[1], (Long) r[2]))
+            .map(r -> new PropertyRevenue(
+                    (String) r[0],
+                    (String) r[1],
+                    ((Number) r[2]).longValue(),
+                    ((Number) r[3]).longValue(),
+                    ((Number) r[4]).longValue(),
+                    ((Number) r[5]).doubleValue(),
+                    ((Number) r[6]).intValue()))
             .toList();
 
         return new RentAccountingSummary(
             totalCollectedAllTime, collectedThisMonth, collectedLastMonth,
+            platformCutAllTime, platformCutThisMonth, platformCutLastMonth,
+            managementCutAllTime, managementCutThisMonth,
             totalPayments, overdueCharges, unpaidCharges,
             totalProperties, activeTenants, currentPeriod, perProperty);
     }
 
-    public record PropertyRevenue(String propertyId, String propertyName, long totalCollected) {}
+    public record PropertyRevenue(
+            String propertyId,
+            String propertyName,
+            long totalCollected,
+            long managementCut,
+            long platformCut,
+            double managementFeePercent,
+            int platformSharePercent
+    ) {}
 
     public record RentAccountingSummary(
         long totalCollectedAllTime,
         long collectedThisMonth,
         long collectedLastMonth,
+        long platformCutAllTime,
+        long platformCutThisMonth,
+        long platformCutLastMonth,
+        long managementCutAllTime,
+        long managementCutThisMonth,
         long totalPayments,
         long overdueCharges,
         long unpaidCharges,
@@ -364,6 +391,10 @@ public class AdminRentController {
         }
         if (req.lateFeeAmount() != null)       property.setLateFeeAmount(req.lateFeeAmount());
         if (req.platformFeeOverride() != null)  property.setPlatformFeeOverride(req.platformFeeOverride());
+        if (req.managementFeePercent() != null) property.setManagementFeePercent(req.managementFeePercent());
+        if (req.platformSharePercent() != null && property.getOwnerAccount() != null) {
+            property.getOwnerAccount().setCommissionPercent(req.platformSharePercent());
+        }
         property.setUpdatedAt(Instant.now());
         return RentDtos.PropertyResponse.from(propertyRepository.save(property), customerUrl);
     }
@@ -374,6 +405,10 @@ public class AdminRentController {
             /** Flat UGX amount or percentage × 100 (500 = 5.00%). */
             Long lateFeeAmount,
             /** Per-property platform fee override in UGX. 0 = use platform default. */
-            Long platformFeeOverride
+            Long platformFeeOverride,
+            /** Manager's management fee percentage of rent collected (0–100). */
+            Double managementFeePercent,
+            /** Koddly's share (%) of the manager's cut (0–100, saved on owning RentAccount). */
+            Integer platformSharePercent
     ) {}
 }

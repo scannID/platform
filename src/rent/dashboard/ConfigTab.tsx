@@ -1,6 +1,7 @@
 import { type CSSProperties, type FormEvent, useEffect, useRef, useState } from 'react'
 import { Building2, ChevronDown, Search } from 'lucide-react'
 import { MoMoPhoneInput } from '../../components/MoMoPhoneInput'
+import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { rentDashboardApi } from '../api'
 import { CenteredDanceLoader } from './opsShared'
 import { PropertyLogoCard } from './PropertyLogoCard'
@@ -40,6 +41,7 @@ export function ConfigTab({ dashboards, loading, onSaved }: ConfigTabProps) {
   const [cfgLateFeeAmount, setCfgLateFeeAmount] = useState('')
   const [cfgGracePeriod, setCfgGracePeriod] = useState('')
   const [cfgOverdueDays, setCfgOverdueDays] = useState('')
+  const [cfgMgmtFeePct, setCfgMgmtFeePct] = useState('')
   const [cfgSaving, setCfgSaving] = useState(false)
   const [cfgSaveOk, setCfgSaveOk] = useState(false)
   const [cfgSaveError, setCfgSaveError] = useState<string | null>(null)
@@ -50,6 +52,7 @@ export function ConfigTab({ dashboards, loading, onSaved }: ConfigTabProps) {
   const [utilBusy, setUtilBusy] = useState(false)
   const [utilMsg, setUtilMsg] = useState<string | null>(null)
   const [utilErr, setUtilErr] = useState<string | null>(null)
+  const [utilConfirmAmt, setUtilConfirmAmt] = useState<number | null>(null)
   const cfgSeededRef = useRef<string | null>(null)
 
   function seedConfig(pd: PropertyDashboard) {
@@ -72,6 +75,7 @@ export function ConfigTab({ dashboards, loading, onSaved }: ConfigTabProps) {
     )
     setCfgGracePeriod(blankZero(p.gracePeriodDays))
     setCfgOverdueDays(blankZero(p.overdueAfterDays))
+    setCfgMgmtFeePct(blankZero(p.managementFeePercent))
     setUtilMsg(null)
     setUtilErr(null)
   }
@@ -98,6 +102,7 @@ export function ConfigTab({ dashboards, loading, onSaved }: ConfigTabProps) {
         lateFeeAmount: storedAmount,
         gracePeriodDays: Number(cfgGracePeriod) || 0,
         overdueAfterDays: Number(cfgOverdueDays) || 0,
+        managementFeePercent: Math.max(0, Math.min(100, Number(cfgMgmtFeePct) || 0)),
       })
       cfgSeededRef.current = null // force re-seed on next visit
       setCfgSaveOk(true)
@@ -334,8 +339,8 @@ export function ConfigTab({ dashboards, loading, onSaved }: ConfigTabProps) {
                   { label: 'Grace', value: `${p.gracePeriodDays || 0}d` },
                   { label: 'Late after', value: `${p.overdueAfterDays || 7}d` },
                   {
-                    label: 'Platform fee',
-                    value: p.platformFeeOverride > 0 ? `${p.platformFeeOverride.toLocaleString()} UGX` : 'Default',
+                    label: 'Mgmt fee / Koddly',
+                    value: `${p.managementFeePercent ?? 0}% · Koddly ${p.platformSharePercent ?? 0}%`,
                   },
                 ].map((s) => (
                   <div
@@ -562,6 +567,83 @@ export function ConfigTab({ dashboards, loading, onSaved }: ConfigTabProps) {
 
               <div style={{ ...sectionCard, gridColumn: '1 / -1' }}>
                 <div>
+                  <p style={sectionTitle}>Management fee &amp; Koddly platform share</p>
+                  <p style={sectionHint}>
+                    Set your management percentage on rent collected. Koddly deducts its configured share from your cut automatically.
+                  </p>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                  <label style={{ display: 'grid', gap: 6 }}>
+                    <span style={fieldLabelStyle}>Your management fee (% of rent)</span>
+                    <input
+                      className="scanny-input"
+                      type="number"
+                      min={0}
+                      max={100}
+                      step={0.5}
+                      placeholder="e.g. 10 or 15"
+                      value={cfgMgmtFeePct}
+                      onChange={(e) => setCfgMgmtFeePct(e.target.value)}
+                      style={fieldInputStyle}
+                      disabled={cfgSaving}
+                    />
+                    <span style={{ fontSize: 11, color: 'var(--muted-foreground)' }}>
+                      Percentage of rent collected that goes to your management cut.
+                    </span>
+                  </label>
+                  <div style={{ display: 'grid', gap: 6 }}>
+                    <span style={fieldLabelStyle}>Koddly share of your cut</span>
+                    <div
+                      style={{
+                        ...fieldInputStyle,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        background: 'var(--muted)',
+                        color: 'var(--foreground)',
+                        fontWeight: 600,
+                      }}
+                    >
+                      <span>{activeConfigPd.property.platformSharePercent ?? 0}%</span>
+                      <span style={{ fontSize: 11, fontWeight: 400, color: 'var(--muted-foreground)' }}>Set by platform</span>
+                    </div>
+                    <span style={{ fontSize: 11, color: 'var(--muted-foreground)' }}>
+                      Effective platform share:{' '}
+                      {(((Math.max(0, Math.min(100, Number(cfgMgmtFeePct) || 0))) * (activeConfigPd.property.platformSharePercent ?? 0)) / 100).toFixed(2)}% of gross rent.
+                    </span>
+                  </div>
+                </div>
+                {(() => {
+                  const sampleRent = 1_000_000
+                  const mgmtPct = Math.max(0, Math.min(100, Number(cfgMgmtFeePct) || 0))
+                  const platShare = activeConfigPd.property.platformSharePercent ?? 0
+                  const mgmtCut = Math.round((sampleRent * mgmtPct) / 100)
+                  const koddlyCut = Math.round((mgmtCut * platShare) / 100)
+                  const netMgr = mgmtCut - koddlyCut
+                  const landlordNet = sampleRent - mgmtCut
+                  return (
+                    <div
+                      style={{
+                        padding: '12px 14px',
+                        background: 'var(--muted)',
+                        borderRadius: 10,
+                        fontSize: 12,
+                        color: 'var(--muted-foreground)',
+                        lineHeight: 1.6,
+                      }}
+                    >
+                      Example on <strong style={{ color: 'var(--foreground)' }}>1,000,000 UGX</strong> rent:{' '}
+                      Your cut <strong style={{ color: 'var(--foreground)' }}>{mgmtCut.toLocaleString()} UGX</strong>
+                      {' − '}Koddly ({platShare}%) <strong style={{ color: 'var(--foreground)' }}>{koddlyCut.toLocaleString()} UGX</strong>
+                      {' = '}Net to you <strong style={{ color: '#059669' }}>{netMgr.toLocaleString()} UGX</strong>
+                      {' · '}Landlord <strong style={{ color: 'var(--foreground)' }}>{landlordNet.toLocaleString()} UGX</strong>
+                    </div>
+                  )
+                })()}
+              </div>
+
+              <div style={{ ...sectionCard, gridColumn: '1 / -1' }}>
+                <div>
                   <p style={sectionTitle}>Utility / other charges</p>
                   <p style={sectionHint}>
                     Bill every occupied unit on this property the same amount (water, power, garbage…). Vacant units are skipped.
@@ -602,36 +684,15 @@ export function ConfigTab({ dashboards, loading, onSaved }: ConfigTabProps) {
                     disabled={utilBusy || !activeConfigPd || activeConfigPd.occupiedUnits < 1}
                     style={{ ...btnSecondaryStyle, minWidth: 200 }}
                     onClick={() => {
-                      void (async () => {
-                        if (!activeConfigPd) return
-                        const amt = Math.round(Number(utilAmount))
-                        if (!amt || amt < 1) {
-                          setUtilErr('Enter an amount of at least 1')
-                          setUtilMsg(null)
-                          return
-                        }
-                        if (!window.confirm(
-                          `Bill ${activeConfigPd.occupiedUnits} occupied unit${activeConfigPd.occupiedUnits !== 1 ? 's' : ''} ${amt.toLocaleString()} UGX each?`,
-                        )) return
-                        setUtilBusy(true)
-                        setUtilErr(null)
+                      if (!activeConfigPd) return
+                      const amt = Math.round(Number(utilAmount))
+                      if (!amt || amt < 1) {
+                        setUtilErr('Enter an amount of at least 1')
                         setUtilMsg(null)
-                        try {
-                          const res = await rentDashboardApi.createUtilityChargeForOccupied(activeConfigPd.property.id, {
-                            amount: amt,
-                            chargeType: utilType,
-                            label: utilLabel.trim() || undefined,
-                            dueDate: utilDue || undefined,
-                          })
-                          setUtilMsg(`Created ${res.chargedUnits} charge${res.chargedUnits !== 1 ? 's' : ''} · ${res.amountEach.toLocaleString()} UGX each`)
-                          setUtilAmount('')
-                          await onSaved()
-                        } catch (e) {
-                          setUtilErr(e instanceof Error ? e.message : 'Could not create utility charges')
-                        } finally {
-                          setUtilBusy(false)
-                        }
-                      })()
+                        return
+                      }
+                      setUtilErr(null)
+                      setUtilConfirmAmt(amt)
                     }}
                   >
                     {utilBusy ? 'Billing…' : 'Bill all occupied units'}
@@ -663,6 +724,42 @@ export function ConfigTab({ dashboards, loading, onSaved }: ConfigTabProps) {
             </form>
           </>
         )}
+
+        <ConfirmDialog
+          open={utilConfirmAmt !== null && activeConfigPd !== null}
+          onOpenChange={(open) => { if (!open) setUtilConfirmAmt(null) }}
+          title="Bill all occupied units?"
+          description={
+            utilConfirmAmt !== null && activeConfigPd
+              ? `Bill ${activeConfigPd.occupiedUnits} occupied unit${activeConfigPd.occupiedUnits !== 1 ? 's' : ''} ${utilConfirmAmt.toLocaleString()} UGX each?`
+              : ''
+          }
+          confirmLabel="Bill units"
+          busy={utilBusy}
+          onConfirm={async () => {
+            if (!activeConfigPd || utilConfirmAmt === null) return
+            setUtilBusy(true)
+            setUtilErr(null)
+            setUtilMsg(null)
+            try {
+              const res = await rentDashboardApi.createUtilityChargeForOccupied(activeConfigPd.property.id, {
+                amount: utilConfirmAmt,
+                chargeType: utilType,
+                label: utilLabel.trim() || undefined,
+                dueDate: utilDue || undefined,
+              })
+              setUtilMsg(`Created ${res.chargedUnits} charge${res.chargedUnits !== 1 ? 's' : ''} · ${res.amountEach.toLocaleString()} UGX each`)
+              setUtilAmount('')
+              setUtilConfirmAmt(null)
+              await onSaved()
+            } catch (e) {
+              setUtilErr(e instanceof Error ? e.message : 'Could not create utility charges')
+              setUtilConfirmAmt(null)
+            } finally {
+              setUtilBusy(false)
+            }
+          }}
+        />
 
         <style>{`
           @media (max-width: 900px) {

@@ -28,6 +28,7 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet'
 import { PaginationBar } from './PaginationBar'
+import { ConfirmDialog } from './ConfirmDialog'
 import { usePagination } from '../hooks/usePagination'
 
 // ── helpers ───────────────────────────────────────────────────────────────────
@@ -498,13 +499,21 @@ export function AnnouncementsPanel({
     }
   }
 
-  async function handleDelete(id: string, title: string) {
-    if (!window.confirm(`Delete "${title}"? This cannot be undone.`)) return
+  const [pendingDelete, setPendingDelete] = useState<{ id: string; title: string } | null>(null)
+
+  function handleDelete(id: string, title: string) {
+    setPendingDelete({ id, title })
+  }
+
+  async function confirmDelete() {
+    if (!pendingDelete) return
+    const { id } = pendingDelete
     setDeletingId(id)
     try {
       await announcementsApi.delete(businessId, id)
       setAnnouncements((prev) => prev.filter((a) => a.id !== id))
       toast.success('Announcement deleted')
+      setPendingDelete(null)
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not delete announcement')
     } finally {
@@ -522,6 +531,7 @@ export function AnnouncementsPanel({
   }
 
   return (
+    <>
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="right" className="w-full sm:max-w-lg flex flex-col gap-0 p-0">
         <SheetHeader className="border-b border-border px-6 py-4 flex-shrink-0">
@@ -682,5 +692,16 @@ export function AnnouncementsPanel({
         </div>
       </SheetContent>
     </Sheet>
+    <ConfirmDialog
+      open={pendingDelete !== null}
+      onOpenChange={(next) => { if (!next) setPendingDelete(null) }}
+      title="Delete announcement?"
+      description={pendingDelete ? `Delete "${pendingDelete.title}"? This cannot be undone.` : ''}
+      confirmLabel="Delete"
+      destructive
+      busy={deletingId !== null}
+      onConfirm={confirmDelete}
+    />
+    </>
   )
 }

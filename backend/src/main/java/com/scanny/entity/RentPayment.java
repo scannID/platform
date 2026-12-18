@@ -56,6 +56,14 @@ public class RentPayment {
     @Column(name = "platform_fee_amount", nullable = false)
     private long platformFeeAmount = 0;
 
+    /** Manager's gross management cut snapshotted from {@code property.managementFeePercent} on {@link #amount}. */
+    @Column(name = "management_fee_amount", nullable = false)
+    private long managementFeeAmount = 0;
+
+    /** Koddly's platform cut deducted from {@link #managementFeeAmount} via {@code ownerAccount.commissionPercent}. */
+    @Column(name = "platform_cut_amount", nullable = false)
+    private long platformCutAmount = 0;
+
     @Column(nullable = false, length = 8)
     private String currency = "UGX";
 
@@ -120,6 +128,12 @@ public class RentPayment {
 
     public long getPlatformFeeAmount()               { return platformFeeAmount; }
     public void setPlatformFeeAmount(long fee)       { this.platformFeeAmount = Math.max(0L, fee); }
+
+    public long getManagementFeeAmount()             { return managementFeeAmount; }
+    public void setManagementFeeAmount(long fee)     { this.managementFeeAmount = Math.max(0L, fee); }
+
+    public long getPlatformCutAmount()               { return platformCutAmount; }
+    public void setPlatformCutAmount(long cut)       { this.platformCutAmount = Math.max(0L, cut); }
 
     /** Total charged to the tenant (rent portion + platform fee). */
     public long getTotalCharged()                    { return amount + Math.max(0L, platformFeeAmount); }

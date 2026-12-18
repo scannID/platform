@@ -48,6 +48,13 @@ public class H2PreHibernateColumnPatch {
                     "BOOLEAN NOT NULL DEFAULT FALSE");
             ensureColumn(stmt, "rent_properties", "viewing_fee_ugx",
                     "BIGINT NOT NULL DEFAULT 5000");
+            // Management fee & Koddly platform cut (V91): NOT NULL on populated tables
+            ensureColumn(stmt, "rent_properties", "management_fee_percent",
+                    "DOUBLE PRECISION NOT NULL DEFAULT 0");
+            ensureColumn(stmt, "rent_payments", "management_fee_amount",
+                    "BIGINT NOT NULL DEFAULT 0");
+            ensureColumn(stmt, "rent_payments", "platform_cut_amount",
+                    "BIGINT NOT NULL DEFAULT 0");
             ensureColumn(stmt, "rent_maintenance_requests", "board_order",
                     "INTEGER NOT NULL DEFAULT 0");
             ensureColumn(stmt, "rent_charges", "charge_type",

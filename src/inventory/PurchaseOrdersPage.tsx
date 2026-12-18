@@ -21,6 +21,8 @@ import {
   type Supplier, type Ingredient, type ReorderSuggestion, type IngredientBatch,
 } from '../api/inventory'
 import { PaginationBar } from '../components/PaginationBar'
+import { AttachmentList } from '../components/AttachmentList'
+import { ConfirmDialog } from '../components/ConfirmDialog'
 import { usePagination } from '../hooks/usePagination'
 
 const STATUS_BADGE: Record<PurchaseOrderStatus, string> = {
@@ -131,14 +133,22 @@ export function PurchaseOrdersPage({
     finally { setActionLoading(null) }
   }
 
-  async function handleCancel(po: PurchaseOrder) {
-    if (!confirm(`Cancel PO ${po.id}?`)) return
+  const [cancelTarget, setCancelTarget] = useState<PurchaseOrder | null>(null)
+
+  function handleCancel(po: PurchaseOrder) {
+    setCancelTarget(po)
+  }
+
+  async function confirmCancel() {
+    if (!cancelTarget) return
+    const po = cancelTarget
     setActionLoading(po.id + ':cancel')
     try {
       const updated = await purchaseOrdersApi.cancel(businessId, po.id)
       setOrders(prev => prev.map(p => p.id === updated.id ? updated : p))
       if (selected?.id === po.id) setSelected(updated)
       toast.success('PO cancelled')
+      setCancelTarget(null)
     } catch (err) { toast.error(err instanceof Error ? err.message : 'Failed') }
     finally { setActionLoading(null) }
   }
@@ -292,6 +302,16 @@ export function PurchaseOrdersPage({
                     Cancel PO
                   </Button>
                 )}
+              </div>
+
+              <div className="border-t pt-3">
+                <AttachmentList
+                  entityType="PURCHASE_ORDER"
+                  entityId={selected.id}
+                  allowedTypes={['INVOICE', 'DELIVERY_NOTE', 'CREDIT_NOTE', 'DEBIT_NOTE', 'RECEIPT', 'OTHER']}
+                  title="PO Documents"
+                  compact
+                />
               </div>
             </div>
           )}
@@ -477,6 +497,17 @@ export function PurchaseOrdersPage({
           </div>
         </SheetContent>
       </Sheet>
+
+      <ConfirmDialog
+        open={cancelTarget !== null}
+        onOpenChange={(open) => { if (!open) setCancelTarget(null) }}
+        title={cancelTarget ? `Cancel PO ${cancelTarget.id}?` : 'Cancel purchase order?'}
+        description="This will cancel the purchase order so it can no longer be received."
+        confirmLabel="Cancel PO"
+        destructive
+        busy={cancelTarget !== null && actionLoading === cancelTarget.id + ':cancel'}
+        onConfirm={confirmCancel}
+      />
     </section>
   )
 }

@@ -74,6 +74,7 @@ public interface RentPropertyRepository extends JpaRepository<RentProperty, Stri
     @Query("""
         SELECT DISTINCT p FROM RentProperty p
         LEFT JOIN FETCH p.units
+        LEFT JOIN FETCH p.ownerAccount
         ORDER BY p.createdAt DESC
         """)
     List<RentProperty> findAllWithUnitsForAdmin();
@@ -85,6 +86,7 @@ public interface RentPropertyRepository extends JpaRepository<RentProperty, Stri
         SELECT DISTINCT p FROM RentProperty p
         LEFT JOIN FETCH p.units u
         LEFT JOIN FETCH u.tenants
+        LEFT JOIN FETCH p.ownerAccount
         WHERE p.id = :propertyId
         """)
     Optional<RentProperty> findByIdWithUnitsAndTenantsForAdmin(@Param("propertyId") String propertyId);
