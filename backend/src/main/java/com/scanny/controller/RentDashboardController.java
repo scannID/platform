@@ -37,6 +37,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -299,6 +300,7 @@ public class RentDashboardController {
      * Returns the active lease for a unit, if any.
      */
     @GetMapping("/properties/{propertyId}/units/{unitId}/lease")
+    @Transactional(readOnly = true)
     public RentDtos.LeaseResponse getUnitLease(
             @AuthenticationPrincipal Jwt jwt,
             @RequestHeader(value = ACCESS_KEY_HEADER, required = false) String accessKey,

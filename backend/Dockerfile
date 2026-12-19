@@ -2,9 +2,21 @@ FROM maven:3.9.9-eclipse-temurin-21 AS build
 
 WORKDIR /workspace
 COPY pom.xml .
-RUN mvn -B dependency:go-offline
+# Maven Central returns HTTP 429 to bursts of CI downloads. Retry with backoff
+# instead of failing the whole image build on a transient rate limit.
+RUN for attempt in 1 2 3 4 5; do \
+      mvn -B -Dmaven.artifact.threads=2 dependency:go-offline && exit 0; \
+      echo "dependency:go-offline failed (attempt $attempt), retrying..." >&2; \
+      sleep $((attempt * 30)); \
+    done; \
+    echo "dependency:go-offline failed after 5 attempts" >&2; exit 1
 COPY src ./src
-RUN mvn -B package -DskipTests
+RUN for attempt in 1 2 3 4 5; do \
+      mvn -B -Dmaven.artifact.threads=2 package -DskipTests && exit 0; \
+      echo "mvn package failed (attempt $attempt), retrying..." >&2; \
+      sleep $((attempt * 30)); \
+    done; \
+    echo "mvn package failed after 5 attempts" >&2; exit 1
 
 FROM eclipse-temurin:21-jre-jammy AS runtime
 
