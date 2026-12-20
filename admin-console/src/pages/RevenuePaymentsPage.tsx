@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import { TrendingUp } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { InlineSpinner } from '../components/LoadingSpinner'
@@ -28,7 +29,11 @@ function pct(value: number) {
 export default function RevenuePaymentsPage() {
   const { overview, transactions, loading, error } = useRevenue()
   const monthly = overview?.monthly ?? []
-  const txPagination = usePagination(transactions, { initialPageSize: 10 })
+  const sortedTransactions = useMemo(
+    () => [...transactions].sort((a, b) => (b.amount ?? 0) - (a.amount ?? 0)),
+    [transactions],
+  )
+  const txPagination = usePagination(sortedTransactions, { initialPageSize: 10 })
   const current = overview?.currentMonth
 
   return (

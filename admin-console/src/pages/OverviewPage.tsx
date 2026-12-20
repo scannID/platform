@@ -7,7 +7,7 @@ import { PaginationBar } from '../components/PaginationBar'
 import Sparkline from '../components/Sparkline'
 import { usePagination } from '../hooks/usePagination'
 import { useDashboard } from '../hooks/useDashboard'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { rentAdminApi, adminApi } from '../api/services'
 import type { AdminRentSummary } from '../api/types'
 import { useAdminMetricsRealtime } from '../lib/useAdminMetricsRealtime'
@@ -32,7 +32,17 @@ function sparkSeries(series?: number[]): number[] {
 
 export default function OverviewPage() {
   const { metrics, topMerchants, loading, error } = useDashboard()
-  const merchantsPagination = usePagination(topMerchants, { initialPageSize: 10 })
+  const sortedTopMerchants = useMemo(
+    () =>
+      [...topMerchants].sort(
+        (a, b) =>
+          (b.revenue ?? 0) - (a.revenue ?? 0) ||
+          (b.orders ?? 0) - (a.orders ?? 0) ||
+          a.name.localeCompare(b.name),
+      ),
+    [topMerchants],
+  )
+  const merchantsPagination = usePagination(sortedTopMerchants, { initialPageSize: 10 })
 
   // ── Users summary ────────────────────────────────────────────────────
   const [usersSummary, setUsersSummary] = useState<{

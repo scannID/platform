@@ -1,5 +1,7 @@
 package com.scanny.service;
 
+import com.scanny.accounting.AccountingEvent;
+import com.scanny.accounting.AccountingEventPublisher;
 import com.scanny.dto.RentDtos;
 import com.scanny.entity.RentCharge;
 import com.scanny.entity.RentDepositLedgerEntry;
@@ -67,6 +69,7 @@ public class LeaseService {
     private final RentDepositLedgerRepository depositLedgerRepository;
     private final AuditService auditService;
     private final LeaseReminderService leaseReminderService;
+    private final AccountingEventPublisher accountingEventPublisher;
 
     public LeaseService(
             RentLeaseRepository leaseRepository,
@@ -76,7 +79,8 @@ public class LeaseService {
             RentTenantRepository tenantRepository,
             RentDepositLedgerRepository depositLedgerRepository,
             AuditService auditService,
-            LeaseReminderService leaseReminderService) {
+            LeaseReminderService leaseReminderService,
+            AccountingEventPublisher accountingEventPublisher) {
         this.leaseRepository = leaseRepository;
         this.chargeRepository = chargeRepository;
         this.paymentRepository = paymentRepository;
@@ -85,6 +89,7 @@ public class LeaseService {
         this.depositLedgerRepository = depositLedgerRepository;
         this.auditService = auditService;
         this.leaseReminderService = leaseReminderService;
+        this.accountingEventPublisher = accountingEventPublisher;
     }
 
     // ── Create lease ──────────────────────────────────────────────────────────
@@ -158,7 +163,7 @@ public class LeaseService {
         LocalDate generateThrough = today.isBefore(activationDate) ? activationDate : today;
         List<RentCharge> created = generateLeaseCharges(lease, generateThrough, prepaidMonths, createdBy);
         if (prepaidMonths > 0) {
-            markPrepaidPaid(lease, created, prepaidMonths, createdBy);
+            markPrepaidPaid(lease, property, created, prepaidMonths, createdBy);
         }
 
         if (depositAmount > 0) {
@@ -171,9 +176,13 @@ public class LeaseService {
         return lease;
     }
 
-    /** Posts a RECEIVED ledger row so refunds/deductions have a real balance to draw from. */
+    /** Posts a RECEIVED ledger row so refunds/deductions have a real balance to draw from,
+     *  snapshotting management fee and Koddly platform cut under the same collection rule. */
     private void recordSecurityDepositReceived(
             RentLease lease, RentProperty property, long amount, String createdBy) {
+        long mgmtFee = property != null ? property.computeManagementFee(amount) : 0L;
+        long platCut = property != null ? property.computePlatformCut(mgmtFee) : 0L;
+
         RentDepositLedgerEntry entry = new RentDepositLedgerEntry();
         entry.setId(UUID.randomUUID().toString());
         entry.setLeaseId(lease.getId());
@@ -182,10 +191,39 @@ public class LeaseService {
         entry.setTenantId(lease.getTenant().getId());
         entry.setEntryType("RECEIVED");
         entry.setAmount(amount);
+        entry.setManagementFeeAmount(mgmtFee);
+        entry.setPlatformCutAmount(platCut);
         entry.setNote("1 month of rent held as security deposit at assignment");
         entry.setCreatedAt(Instant.now());
         entry.setCreatedBy(createdBy != null ? createdBy : "system");
         depositLedgerRepository.save(entry);
+
+        publishDepositCollectionAccountingEvent(entry, property);
+    }
+
+    private void publishDepositCollectionAccountingEvent(RentDepositLedgerEntry entry, RentProperty property) {
+        if (accountingEventPublisher == null) return;
+        try {
+            long gross = entry.getAmount();
+            long platformFee = entry.getPlatformCutAmount();
+            long net = Math.max(0L, gross - platformFee);
+            String propId = property != null ? property.getId() : entry.getPropertyId();
+            accountingEventPublisher.publish(new AccountingEvent(
+                    "RENT_DEPOSIT:" + entry.getId(),
+                    "RENT_PAYMENT_RECEIVED",
+                    "RENT",
+                    "DEP-" + entry.getId(),
+                    gross, platformFee, net,
+                    0L, 0L, 0L,
+                    null, propId, entry.getTenantId(), null,
+                    "CASH",
+                    "Security deposit received — " + entry.getId(),
+                    null
+            ));
+        } catch (Exception ex) {
+            log.error("[Accounting] Failed to publish deposit collection event {}: {}",
+                    entry.getId(), ex.getMessage(), ex);
+        }
     }
 
     /** Backward-compatible overload used by tests / callers without prepaid. */
@@ -257,10 +295,12 @@ public class LeaseService {
     }
 
     /**
-     * Marks cycles 1..prepaidMonths as PAID and records a matching CASH payment.
+     * Marks cycles 1..prepaidMonths as PAID and records a matching CASH payment,
+     * snapshotting the property's management fee and Koddly platform cut and
+     * publishing the accounting event just like any other rent collection.
      */
     private void markPrepaidPaid(
-            RentLease lease, List<RentCharge> newlyCreated, int prepaidMonths, String createdBy) {
+            RentLease lease, RentProperty property, List<RentCharge> newlyCreated, int prepaidMonths, String createdBy) {
         int marked = 0;
         for (int n = 1; n <= prepaidMonths; n++) {
             String periodLabel = toPeriodLabel(lease.cycleStart(n));
@@ -273,10 +313,17 @@ public class LeaseService {
                 continue;
             }
 
+            long amount = charge.getAmount();
+            long mgmtFee = property != null ? property.computeManagementFee(amount) : 0L;
+            long platCut = property != null ? property.computePlatformCut(mgmtFee) : 0L;
+
             RentPayment payment = new RentPayment();
             payment.setCharge(charge);
             payment.setTransactionRef("PREPAY-" + lease.getId() + "-M" + n);
-            payment.setAmount(charge.getAmount());
+            payment.setAmount(amount);
+            payment.setPlatformFeeAmount(0L);
+            payment.setManagementFeeAmount(mgmtFee);
+            payment.setPlatformCutAmount(platCut);
             payment.setCurrency(charge.getCurrency());
             payment.setPaymentMethod(RentPaymentMethod.CASH);
             payment.setStatus(RentPaymentStatus.Completed);
@@ -292,10 +339,38 @@ public class LeaseService {
                 charge.setNotes("Prepaid at assignment");
             }
             chargeRepository.save(charge);
+
+            publishPrepaidAccountingEvent(payment, charge, property);
             marked++;
         }
         log.info("[Lease] Marked {} prepaid cycle(s) PAID for lease {} (created={})",
                 marked, lease.getId(), newlyCreated != null ? newlyCreated.size() : 0);
+    }
+
+    private void publishPrepaidAccountingEvent(RentPayment payment, RentCharge charge, RentProperty property) {
+        if (accountingEventPublisher == null) return;
+        try {
+            long gross = payment.getTotalCharged();
+            long platformFee = payment.getPlatformFeeAmount() + payment.getPlatformCutAmount();
+            long net = Math.max(0L, gross - platformFee);
+            String propId = property != null ? property.getId() : null;
+            String tenantId = charge.getTenant() != null ? charge.getTenant().getId() : null;
+            accountingEventPublisher.publish(new AccountingEvent(
+                    "RENT_PAYMENT:" + payment.getTransactionRef(),
+                    "RENT_PAYMENT_RECEIVED",
+                    "RENT",
+                    payment.getTransactionRef(),
+                    gross, platformFee, net,
+                    0L, 0L, 0L,
+                    null, propId, tenantId, null,
+                    payment.getPaymentMethod() != null ? payment.getPaymentMethod().name() : "CASH",
+                    "Initial rent payment — " + payment.getTransactionRef(),
+                    null
+            ));
+        } catch (Exception ex) {
+            log.error("[Accounting] Failed to publish prepaid rent payment event {}: {}",
+                    payment.getTransactionRef(), ex.getMessage(), ex);
+        }
     }
 
     // ── Activate / expire leases ──────────────────────────────────────────────

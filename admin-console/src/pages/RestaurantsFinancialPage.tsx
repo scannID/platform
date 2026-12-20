@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import { RefreshCw } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -28,7 +29,11 @@ function growthLabel(pct: number | undefined) {
  */
 export default function RestaurantsFinancialPage() {
   const { loading, error, overview, transactions, refresh } = useRevenue()
-  const txPagination = usePagination(transactions ?? [], { initialPageSize: 10 })
+  const sortedTransactions = useMemo(
+    () => [...(transactions ?? [])].sort((a, b) => (b.amount ?? 0) - (a.amount ?? 0)),
+    [transactions],
+  )
+  const txPagination = usePagination(sortedTransactions, { initialPageSize: 10 })
 
   if (loading && !overview) {
     return (

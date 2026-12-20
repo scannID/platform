@@ -324,6 +324,36 @@ html.cm-app .rp-page {
   gap: 12px;
 }
 
+.rp-receipt-card-wrap {
+  position: relative;
+}
+
+.rp-receipt-card-total.has-delete {
+  padding-right: 30px;
+}
+
+.rp-receipt-card-delete {
+  position: absolute;
+  top: 12px;
+  right: 10px;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--rp-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+.rp-receipt-card-delete:hover {
+  background: color-mix(in srgb, var(--rp-red) 12%, transparent);
+  color: var(--rp-red);
+}
+
 .rp-receipt-card {
   width: 100%;
   text-align: left;

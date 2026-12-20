@@ -40,6 +40,14 @@ public class RentDepositLedgerEntry {
     @Column(nullable = false)
     private long amount;
 
+    /** Manager's management fee cut snapshotted on RECEIVED deposit entries (whole currency units). */
+    @Column(name = "management_fee_amount", nullable = false)
+    private long managementFeeAmount = 0L;
+
+    /** Koddly's platform cut snapshotted on RECEIVED deposit entries (whole currency units). */
+    @Column(name = "platform_cut_amount", nullable = false)
+    private long platformCutAmount = 0L;
+
     @Column(length = 1000)
     private String note;
 
@@ -71,6 +79,12 @@ public class RentDepositLedgerEntry {
 
     public long getAmount()                      { return amount; }
     public void setAmount(long a)                { this.amount = a; }
+
+    public long getManagementFeeAmount()         { return managementFeeAmount; }
+    public void setManagementFeeAmount(long fee) { this.managementFeeAmount = Math.max(0L, fee); }
+
+    public long getPlatformCutAmount()           { return platformCutAmount; }
+    public void setPlatformCutAmount(long cut)   { this.platformCutAmount = Math.max(0L, cut); }
 
     public String getNote()                      { return note; }
     public void setNote(String n)                { this.note = n; }

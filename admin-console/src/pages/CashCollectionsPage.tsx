@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import { Banknote, RefreshCw, TrendingUp } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { InlineSpinner } from '../components/LoadingSpinner'
@@ -18,7 +19,17 @@ export default function CashCollectionsPage() {
   const rows = data?.rows ?? []
   const grandTotal = data?.grandTotalCash ?? 0
   const grandCut = data?.grandKoddlyCut ?? 0
-  const rowsPagination = usePagination(rows, { initialPageSize: 10 })
+  const sortedRows = useMemo(
+    () =>
+      [...rows].sort(
+        (a, b) =>
+          (b.koddlyCut ?? 0) - (a.koddlyCut ?? 0) ||
+          (b.totalCash ?? 0) - (a.totalCash ?? 0) ||
+          (b.orderCount ?? 0) - (a.orderCount ?? 0),
+      ),
+    [rows],
+  )
+  const rowsPagination = usePagination(sortedRows, { initialPageSize: 10 })
 
   return (
     <>

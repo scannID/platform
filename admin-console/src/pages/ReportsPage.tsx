@@ -143,8 +143,15 @@ export default function ReportsPage() {
 
   const filteredTicketStats = useMemo(() => {
     const query = ticketSearch.trim().toLowerCase()
-    if (!query) return ticketStats
-    return ticketStats.filter((row) => row.eventName.toLowerCase().includes(query))
+    const base = query
+      ? ticketStats.filter((row) => row.eventName.toLowerCase().includes(query))
+      : [...ticketStats]
+    return base.sort(
+      (a, b) =>
+        (b.purchasedTickets ?? 0) - (a.purchasedTickets ?? 0) ||
+        (b.totalTickets ?? 0) - (a.totalTickets ?? 0) ||
+        a.eventName.localeCompare(b.eventName),
+    )
   }, [ticketSearch, ticketStats])
 
   const ticketPagination = usePagination(filteredTicketStats, {
@@ -152,7 +159,14 @@ export default function ReportsPage() {
     resetKey: ticketSearch,
   })
   const monthly = revenue?.monthly ?? []
-  const monthlyPagination = usePagination(monthly, { initialPageSize: 10 })
+  const sortedMonthly = useMemo(
+    () =>
+      [...monthly].sort(
+        (a, b) => (b.revenue ?? 0) - (a.revenue ?? 0) || (b.transactions ?? 0) - (a.transactions ?? 0),
+      ),
+    [monthly],
+  )
+  const monthlyPagination = usePagination(sortedMonthly, { initialPageSize: 10 })
   const growth = revenue?.currentMonth.growth
 
   return (

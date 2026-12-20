@@ -42,6 +42,18 @@ public interface RentPaymentRepository extends JpaRepository<RentPayment, Long> 
 
     List<RentPayment> findByCharge_IdAndStatus(Long chargeId, RentPaymentStatus status);
 
+    /** All Completed + Pending payments for a tenant across all charges, newest first. */
+    @Query("""
+        SELECT p FROM RentPayment p
+        JOIN FETCH p.charge c
+        WHERE c.tenant.id = :tenantId
+          AND p.status IN ('Completed', 'Pending')
+        ORDER BY COALESCE(p.paidAt, p.createdAt) DESC
+        """)
+    List<RentPayment> findRecentByTenantId(
+            @Param("tenantId") String tenantId,
+            org.springframework.data.domain.Pageable pageable);
+
     /** Recent payments for a property — used by the dashboard recent-activity feed. */
     @Query("""
         SELECT p FROM RentPayment p

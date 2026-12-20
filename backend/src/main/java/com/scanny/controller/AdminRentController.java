@@ -5,6 +5,7 @@ import com.scanny.entity.RentProperty;
 import com.scanny.entity.RentTenant;
 import com.scanny.entity.RentUnit;
 import com.scanny.repository.RentChargeRepository;
+import com.scanny.repository.RentDepositLedgerRepository;
 import com.scanny.repository.RentPaymentRepository;
 import com.scanny.repository.RentPropertyRepository;
 import com.scanny.repository.RentTenantRepository;
@@ -13,8 +14,10 @@ import com.scanny.service.RentAccountService;
 import jakarta.validation.Valid;
 import java.time.Instant;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -54,6 +57,7 @@ public class AdminRentController {
     private final RentUnitRepository unitRepository;
     private final RentAccountService accountService;
     private final RentPaymentRepository paymentRepository;
+    private final RentDepositLedgerRepository depositLedgerRepository;
 
     @Value("${scanny.customer-url:https://scanny.app}")
     private String customerUrl;
@@ -64,13 +68,15 @@ public class AdminRentController {
             RentChargeRepository chargeRepository,
             RentUnitRepository unitRepository,
             RentAccountService accountService,
-            RentPaymentRepository paymentRepository) {
-        this.propertyRepository = propertyRepository;
-        this.tenantRepository   = tenantRepository;
-        this.chargeRepository   = chargeRepository;
-        this.unitRepository     = unitRepository;
-        this.accountService     = accountService;
-        this.paymentRepository  = paymentRepository;
+            RentPaymentRepository paymentRepository,
+            RentDepositLedgerRepository depositLedgerRepository) {
+        this.propertyRepository      = propertyRepository;
+        this.tenantRepository        = tenantRepository;
+        this.chargeRepository        = chargeRepository;
+        this.unitRepository          = unitRepository;
+        this.accountService          = accountService;
+        this.paymentRepository       = paymentRepository;
+        this.depositLedgerRepository = depositLedgerRepository;
     }
 
     // ── Accounting summary ────────────────────────────────────────────────────
@@ -90,30 +96,71 @@ public class AdminRentController {
         Instant lastFrom = lastYm.atDay(1).atStartOfDay(zone).toInstant();
         Instant lastTo   = lastYm.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant();
 
-        long totalCollectedAllTime = paymentRepository.sumCollectedAllTime();
-        long collectedThisMonth    = paymentRepository.sumCollectedBetween(thisFrom, thisTo);
-        long collectedLastMonth    = paymentRepository.sumCollectedBetween(lastFrom, lastTo);
-        long platformCutAllTime    = paymentRepository.sumPlatformCutAllTime();
-        long platformCutThisMonth  = paymentRepository.sumPlatformCutBetween(thisFrom, thisTo);
-        long platformCutLastMonth  = paymentRepository.sumPlatformCutBetween(lastFrom, lastTo);
-        long managementCutAllTime  = paymentRepository.sumManagementFeeAllTime();
-        long managementCutThisMonth = paymentRepository.sumManagementFeeBetween(thisFrom, thisTo);
+        long totalCollectedAllTime = paymentRepository.sumCollectedAllTime()
+                + depositLedgerRepository.sumReceivedAllTime();
+        long collectedThisMonth    = paymentRepository.sumCollectedBetween(thisFrom, thisTo)
+                + depositLedgerRepository.sumReceivedBetween(thisFrom, thisTo);
+        long collectedLastMonth    = paymentRepository.sumCollectedBetween(lastFrom, lastTo)
+                + depositLedgerRepository.sumReceivedBetween(lastFrom, lastTo);
+        long platformCutAllTime    = paymentRepository.sumPlatformCutAllTime()
+                + depositLedgerRepository.sumPlatformCutAllTime();
+        long platformCutThisMonth  = paymentRepository.sumPlatformCutBetween(thisFrom, thisTo)
+                + depositLedgerRepository.sumPlatformCutBetween(thisFrom, thisTo);
+        long platformCutLastMonth  = paymentRepository.sumPlatformCutBetween(lastFrom, lastTo)
+                + depositLedgerRepository.sumPlatformCutBetween(lastFrom, lastTo);
+        long managementCutAllTime  = paymentRepository.sumManagementFeeAllTime()
+                + depositLedgerRepository.sumManagementFeeAllTime();
+        long managementCutThisMonth = paymentRepository.sumManagementFeeBetween(thisFrom, thisTo)
+                + depositLedgerRepository.sumManagementFeeBetween(thisFrom, thisTo);
         long totalPayments         = paymentRepository.countByStatus(com.scanny.model.enums.RentPaymentStatus.Completed);
         long overdueCharges        = chargeRepository.countByStatus(com.scanny.model.enums.RentChargeStatus.OVERDUE);
         long unpaidCharges         = chargeRepository.countByStatus(com.scanny.model.enums.RentChargeStatus.UNPAID);
         long totalProperties       = propertyRepository.count();
         long activeTenants         = tenantRepository.countByActiveTrue();
 
-        List<PropertyRevenue> perProperty = paymentRepository.sumCollectedPerProperty().stream()
-            .map(r -> new PropertyRevenue(
-                    (String) r[0],
+        Map<String, long[]> depositByProperty = new LinkedHashMap<>();
+        for (Object[] dr : depositLedgerRepository.sumReceivedPerProperty()) {
+            depositByProperty.put((String) dr[0], new long[]{
+                    ((Number) dr[1]).longValue(),
+                    ((Number) dr[2]).longValue(),
+                    ((Number) dr[3]).longValue()
+            });
+        }
+
+        Map<String, PropertyRevenue> mergedByProperty = new LinkedHashMap<>();
+        for (Object[] r : paymentRepository.sumCollectedPerProperty()) {
+            String propId = (String) r[0];
+            long[] dep = depositByProperty.remove(propId);
+            long collected = ((Number) r[2]).longValue() + (dep != null ? dep[0] : 0L);
+            long mgmtCut   = ((Number) r[3]).longValue() + (dep != null ? dep[1] : 0L);
+            long platCut   = ((Number) r[4]).longValue() + (dep != null ? dep[2] : 0L);
+            mergedByProperty.put(propId, new PropertyRevenue(
+                    propId,
                     (String) r[1],
-                    ((Number) r[2]).longValue(),
-                    ((Number) r[3]).longValue(),
-                    ((Number) r[4]).longValue(),
+                    collected,
+                    mgmtCut,
+                    platCut,
                     ((Number) r[5]).doubleValue(),
-                    ((Number) r[6]).intValue()))
-            .toList();
+                    ((Number) r[6]).intValue()));
+        }
+        // Include properties that only have security deposits received so far (no rent payments yet)
+        if (!depositByProperty.isEmpty()) {
+            for (RentProperty prop : propertyRepository.findAllById(depositByProperty.keySet())) {
+                long[] dep = depositByProperty.get(prop.getId());
+                if (dep == null) continue;
+                mergedByProperty.put(prop.getId(), new PropertyRevenue(
+                        prop.getId(),
+                        prop.getName(),
+                        dep[0],
+                        dep[1],
+                        dep[2],
+                        prop.getManagementFeePercent(),
+                        prop.getPlatformSharePercent()));
+            }
+        }
+        List<PropertyRevenue> perProperty = mergedByProperty.values().stream()
+                .sorted(Comparator.comparingLong(PropertyRevenue::totalCollected).reversed())
+                .toList();
 
         return new RentAccountingSummary(
             totalCollectedAllTime, collectedThisMonth, collectedLastMonth,

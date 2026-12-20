@@ -1,4 +1,4 @@
-import { useEffect, useState, Fragment } from 'react'
+import { useEffect, useMemo, useState, Fragment } from 'react'
 import { TrendingUp, TrendingDown, Building2, Ticket, Store, AlertCircle, BookOpen, ChevronDown, ChevronRight, CheckCircle2, XCircle } from 'lucide-react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
@@ -508,7 +508,11 @@ export default function AccountingPage({ initialTab = 'restaurants' }: { initial
 
 function RestaurantsAccounting() {
   const { overview, transactions, loading, error } = useRevenue()
-  const txPagination = usePagination(transactions ?? [], { initialPageSize: 10 })
+  const sortedTransactions = useMemo(
+    () => [...(transactions ?? [])].sort((a, b) => (b.amount ?? 0) - (a.amount ?? 0)),
+    [transactions],
+  )
+  const txPagination = usePagination(sortedTransactions, { initialPageSize: 10 })
   const current = overview?.currentMonth
   const monthly = overview?.monthly ?? []
 
@@ -623,7 +627,24 @@ function TicketingAccounting() {
       .finally(() => setLoading(false))
   }, [])
 
-  const eventsPagination = usePagination(events, { initialPageSize: 10 })
+  const sortedEvents = useMemo(
+    () =>
+      [...events].sort(
+        (a, b) =>
+          (b.paidTickets ?? 0) - (a.paidTickets ?? 0) ||
+          (b.attendeeTickets ?? 0) - (a.attendeeTickets ?? 0) ||
+          a.eventName.localeCompare(b.eventName),
+      ),
+    [events],
+  )
+  const eventsPagination = usePagination(sortedEvents, { initialPageSize: 10 })
+  const sortedByType = useMemo(
+    () =>
+      [...(analytics?.byType ?? [])].sort(
+        (a, b) => (b.revenue ?? 0) - (a.revenue ?? 0) || (b.count ?? 0) - (a.count ?? 0),
+      ),
+    [analytics?.byType],
+  )
 
   // Derive financial figures from event data
   const totalSoldRevenue = events.reduce((sum, e) => sum + e.paidTickets * (e.attendeeTickets > 0 ? 0 : 0), 0) // price not available in summary
@@ -652,10 +673,10 @@ function TicketingAccounting() {
         <div className="admin-card">
           <div className="admin-card-header"><div><h3>By ticket type</h3><p>Sales and revenue per type</p></div></div>
           <div style={{ padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {(analytics?.byType ?? []).length === 0 ? (
+            {sortedByType.length === 0 ? (
               <p style={{ color: 'var(--muted-foreground)', fontSize: 13 }}>No type breakdown yet.</p>
             ) : (
-              (analytics?.byType ?? []).map((t) => (
+              sortedByType.map((t) => (
                 <div key={t.type} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 12px', background: 'var(--muted)', borderRadius: 8 }}>
                   <div>
                     <p style={{ margin: 0, fontSize: 13, fontWeight: 600 }}>{t.type || 'Standard'}</p>
@@ -758,7 +779,17 @@ function PropertiesAccounting() {
       .finally(() => setLoading(false))
   }, [])
 
-  const propPagination = usePagination(data?.perPropertyRevenue ?? [], { initialPageSize: 10 })
+  const sortedPerPropertyRevenue = useMemo(
+    () =>
+      [...(data?.perPropertyRevenue ?? [])].sort(
+        (a, b) =>
+          (b.platformCut ?? 0) - (a.platformCut ?? 0) ||
+          (b.totalCollected ?? 0) - (a.totalCollected ?? 0) ||
+          a.propertyName.localeCompare(b.propertyName),
+      ),
+    [data?.perPropertyRevenue],
+  )
+  const propPagination = usePagination(sortedPerPropertyRevenue, { initialPageSize: 10 })
   const mom = pctChange(data?.collectedThisMonth ?? 0, data?.collectedLastMonth ?? 1)
 
   if (loading) return <InlineSpinner label="Loading properties accounting…" />

@@ -164,12 +164,19 @@ export default function TicketingPage() {
 
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase()
-    if (!needle) return createdEvents
-    return createdEvents.filter(
-      (e) =>
-        e.eventName.toLowerCase().includes(needle) ||
-        e.eventId.toLowerCase().includes(needle) ||
-        e.host.toLowerCase().includes(needle),
+    const base = needle
+      ? createdEvents.filter(
+          (e) =>
+            e.eventName.toLowerCase().includes(needle) ||
+            e.eventId.toLowerCase().includes(needle) ||
+            e.host.toLowerCase().includes(needle),
+        )
+      : [...createdEvents]
+    return base.sort(
+      (a, b) =>
+        (b.paidTickets ?? 0) - (a.paidTickets ?? 0) ||
+        (b.attendeeTickets ?? 0) - (a.attendeeTickets ?? 0) ||
+        a.eventName.localeCompare(b.eventName),
     )
   }, [createdEvents, q])
   const eventsPagination = usePagination(filtered, {
@@ -212,7 +219,13 @@ export default function TicketingPage() {
     const meta = parseMeta(t.metadata)
     return meta.reusable === true || t.usageLimit >= 1_000_000 || t.id === selected?.eventId
   })
-  const attendees = detailTickets.filter((t) => t.id !== master?.id)
+  const attendees = useMemo(
+    () =>
+      detailTickets
+        .filter((t) => t.id !== master?.id)
+        .sort((a, b) => (b.price ?? 0) - (a.price ?? 0)),
+    [detailTickets, master?.id],
+  )
   const attendeesPagination = usePagination(attendees, {
     initialPageSize: 10,
     resetKey: selected?.eventId ?? '',

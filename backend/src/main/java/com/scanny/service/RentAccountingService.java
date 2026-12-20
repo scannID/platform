@@ -63,8 +63,12 @@ public class RentAccountingService {
         List<RentPayment> payments = paymentRepository.findCompletedByPropertyIdAndPaidAtBetween(
                 propertyId, fromInst, toInst);
         long rentCollected = payments.stream().mapToLong(RentPayment::getAmount).sum();
-        long managementCut = payments.stream().mapToLong(RentPayment::getManagementFeeAmount).sum();
-        long platformCut = payments.stream().mapToLong(RentPayment::getPlatformCutAmount).sum();
+        long depositMgmtCut = depositLedgerRepository.sumManagementFeeByPropertyIdBetween(
+                propertyId, fromInst, toInst);
+        long depositPlatCut = depositLedgerRepository.sumPlatformCutByPropertyIdBetween(
+                propertyId, fromInst, toInst);
+        long managementCut = payments.stream().mapToLong(RentPayment::getManagementFeeAmount).sum() + depositMgmtCut;
+        long platformCut = payments.stream().mapToLong(RentPayment::getPlatformCutAmount).sum() + depositPlatCut;
         long netManagerCut = Math.max(0L, managementCut - platformCut);
         long paymentCount = payments.size();
 

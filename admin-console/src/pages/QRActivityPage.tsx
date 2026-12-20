@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Building2, Store } from 'lucide-react'
 import { InlineSpinner } from '../components/LoadingSpinner'
 import { PaginationBar } from '../components/PaginationBar'
@@ -12,7 +12,14 @@ export default function QRActivityPage() {
   const summary = data?.summary
   const hourly = data?.hourly ?? []
   const topCodes = data?.topCodes ?? []
-  const codesPagination = usePagination(topCodes, { initialPageSize: 10 })
+  const sortedTopCodes = useMemo(
+    () =>
+      [...topCodes].sort(
+        (a, b) => (b.scans ?? 0) - (a.scans ?? 0) || (b.orders ?? 0) - (a.orders ?? 0),
+      ),
+    [topCodes],
+  )
+  const codesPagination = usePagination(sortedTopCodes, { initialPageSize: 10 })
 
   // TODO: Add rent property scan data hook
   // const { data: rentData, loading: rentLoading, error: rentError } = useRentQrActivity()

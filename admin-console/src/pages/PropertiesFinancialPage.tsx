@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react'
-import { Building2, TrendingUp } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { Building2 } from 'lucide-react'
 import { InlineSpinner } from '../components/LoadingSpinner'
+import { PaginationBar } from '../components/PaginationBar'
+import { usePagination } from '../hooks/usePagination'
 import { rentAdminApi } from '../api/services'
 import type { RentAccountingSummary } from '../api/types'
 
@@ -16,6 +18,18 @@ export default function PropertiesFinancialPage() {
   const [summary, setSummary] = useState<RentAccountingSummary | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+
+  const sortedPerPropertyRevenue = useMemo(
+    () =>
+      [...(summary?.perPropertyRevenue ?? [])].sort(
+        (a, b) =>
+          (b.platformCut ?? 0) - (a.platformCut ?? 0) ||
+          (b.totalCollected ?? 0) - (a.totalCollected ?? 0) ||
+          a.propertyName.localeCompare(b.propertyName),
+      ),
+    [summary?.perPropertyRevenue],
+  )
+  const propPagination = usePagination(sortedPerPropertyRevenue, { initialPageSize: 10 })
 
   useEffect(() => {
     rentAdminApi.getAccounting()
@@ -129,7 +143,7 @@ export default function PropertiesFinancialPage() {
         </div>
       </div>
 
-      {summary.perPropertyRevenue && summary.perPropertyRevenue.length > 0 && (
+      {sortedPerPropertyRevenue.length > 0 && (
         <div className="admin-card" style={{ marginTop: 20 }}>
           <div className="admin-card-header">
             <h3>Per-Property Revenue &amp; Koddly Cut</h3>
@@ -145,7 +159,7 @@ export default function PropertiesFinancialPage() {
                 </tr>
               </thead>
               <tbody>
-                {summary.perPropertyRevenue.map((row) => (
+                {propPagination.pageItems.map((row) => (
                   <tr key={row.propertyId} style={{ borderBottom: '1px solid var(--border)' }}>
                     <td style={{ padding: '10px 16px', fontWeight: 600 }}>{row.propertyName}</td>
                     <td style={{ padding: '10px 16px', fontFamily: 'monospace' }}>{row.managementFeePercent ?? 0}%</td>
@@ -158,6 +172,7 @@ export default function PropertiesFinancialPage() {
               </tbody>
             </table>
           </div>
+          <PaginationBar pagination={propPagination} hideWhenEmpty={false} />
         </div>
       )}
     </div>

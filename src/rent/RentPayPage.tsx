@@ -16,6 +16,7 @@ import {
   Clock as ClockIcon,
   X as XIcon,
   Printer,
+  Trash2,
 } from "lucide-react";
 import { rentPublicApi } from "./api";
 import type {
@@ -33,6 +34,7 @@ import VacantUnitsShowcase from "./VacantUnitsShowcase";
 import PropertyViewPayment from "./PropertyViewPayment";
 import { DanceLoader } from "../components/DanceLoader";
 import { MoMoPhoneInput } from "../components/MoMoPhoneInput";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import "./RentPayPage.css";
 
 // ── Helpers ───────────────────────────────────────────────────────────────
@@ -125,6 +127,16 @@ export default function RentPayPage({ token }: { token: string }) {
   const [selectedReceiptRef, setSelectedReceiptRef] = useState<string | null>(
     null,
   )
+  /** Receipt refs deleted by the user on this device (payment records stay on server). */
+  const [hiddenReceiptRefs, setHiddenReceiptRefs] = useState<Set<string>>(() => {
+    try {
+      const raw = localStorage.getItem(`rp-hidden-receipts:${token}`)
+      return raw ? new Set<string>(JSON.parse(raw)) : new Set<string>()
+    } catch {
+      return new Set<string>()
+    }
+  })
+  const [deleteReceiptTarget, setDeleteReceiptTarget] = useState<PaymentSummary | null>(null)
   /** Receipt refs already opened — badge only counts unseen ones. */
   const [seenReceiptRefs, setSeenReceiptRefs] = useState<Set<string>>(() => {
     try {
@@ -422,12 +434,6 @@ export default function RentPayPage({ token }: { token: string }) {
           if (s.status === "Completed") {
             setPollStatus("Completed");
             setPayPhase("confirmed");
-            rentPublicApi
-              .resolvePayContext(token)
-              .then((data) => {
-                if (!cancelled) setCtx(data);
-              })
-              .catch(() => {});
           } else if (s.status === "Failed") {
             setPollStatus("Failed");
             setPayPhase("confirmed");
@@ -442,6 +448,22 @@ export default function RentPayPage({ token }: { token: string }) {
       cancelled = true;
     };
   }, [payPhase, payResult, token]);
+
+  // Refresh pay context once a payment confirms so coveredPeriods, donut
+  // ("days to next due"), balance, and receipts update immediately.
+  useEffect(() => {
+    if (payPhase !== "confirmed" || pollStatus !== "Completed") return;
+    let cancelled = false;
+    rentPublicApi
+      .resolvePayContext(token)
+      .then((data) => {
+        if (!cancelled) setCtx(data);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [payPhase, pollStatus, token]);
 
   // ── Pay submit ────────────────────────────────────────────────────────────
   async function handlePay(e: FormEvent) {
@@ -703,7 +725,24 @@ export default function RentPayPage({ token }: { token: string }) {
   const isPaid = sc === "PAID" || sc === "WAIVED";
   const isOverdue = sc === "OVERDUE";
   const unitLabel = selectedUnit?.unitNumber ?? ctx.unitNumber;
-  const receipts = ctx.recentPayments ?? [];
+  const receipts = (ctx.recentPayments ?? []).filter(
+    (p) => !hiddenReceiptRefs.has(p.transactionRef),
+  );
+
+  function deleteReceipt(ref: string) {
+    setHiddenReceiptRefs((prev) => {
+      const next = new Set(prev);
+      next.add(ref);
+      try {
+        localStorage.setItem(`rp-hidden-receipts:${token}`, JSON.stringify([...next]));
+      } catch {
+        /* ignore quota */
+      }
+      return next;
+    });
+    setSelectedReceiptRef((curr) => (curr === ref ? null : curr));
+    setDeleteReceiptTarget(null);
+  }
   // Everything paid across every rent cycle, and the date span of the current cycle (for receipts).
   // Last day already covered by a paid cycle - paying forward starts after this.
   const paidThrough = (ctx.coveredPeriods ?? [])
@@ -773,7 +812,8 @@ export default function RentPayPage({ token }: { token: string }) {
     (p) =>
       !ctx.periodLabel ||
       !p.periodLabel ||
-      p.periodLabel === ctx.periodLabel,
+      p.periodLabel === ctx.periodLabel ||
+      p.periodLabel.split(",").map((s) => s.trim()).includes(ctx.periodLabel),
   );
 
   // Derive status props for TenantHome
@@ -2072,6 +2112,7 @@ export default function RentPayPage({ token }: { token: string }) {
                         logoSrc={logoSrc}
                         propertyName={ctx.propertyName}
                         onOpen={() => setSelectedReceiptRef(p.transactionRef)}
+                        onDelete={() => setDeleteReceiptTarget(p)}
                       />
                     ))}
                   </div>
@@ -2079,6 +2120,19 @@ export default function RentPayPage({ token }: { token: string }) {
               </>
             );
           })()}
+          <ConfirmDialog
+            open={deleteReceiptTarget !== null}
+            onOpenChange={(open) => {
+              if (!open) setDeleteReceiptTarget(null);
+            }}
+            title="Delete receipt?"
+            description="Remove this receipt from this device? Your payment record with the property remains intact."
+            confirmLabel="Delete"
+            destructive
+            onConfirm={() => {
+              if (deleteReceiptTarget) deleteReceipt(deleteReceiptTarget.transactionRef);
+            }}
+          />
         </div>
       )}
 
@@ -2271,38 +2325,53 @@ function ReceiptCard({
   propertyName,
   logoSrc,
   onOpen,
+  onDelete,
 }: {
   p: PaymentSummary;
   propertyName: string;
   logoSrc: string;
   onOpen: () => void;
+  onDelete?: () => void;
 }) {
   const ok = p.status === "Completed";
   const fail = p.status === "Failed";
   const cls = ok ? "ok" : fail ? "fail" : "pending";
   const date = p.paidAt ?? p.createdAt;
   return (
-    <button type="button" className="rp-receipt-card" onClick={onOpen}>
-      <div className="rp-receipt-card-top">
-        <div className="rp-receipt-card-brand">
-          <img src={logoSrc} alt="" />
-          <div>
-            <strong>{propertyName}</strong>
-            <span>{fmtDate(date)}</span>
+    <div className="rp-receipt-card-wrap">
+      <button type="button" className="rp-receipt-card" onClick={onOpen}>
+        <div className="rp-receipt-card-top">
+          <div className="rp-receipt-card-brand">
+            <img src={logoSrc} alt="" />
+            <div>
+              <strong>{propertyName}</strong>
+              <span>{fmtDate(date)}</span>
+            </div>
           </div>
+          <strong className={`rp-receipt-card-total ${cls}${onDelete ? " has-delete" : ""}`}>
+            {money(p.amount, p.currency)}
+          </strong>
         </div>
-        <strong className={`rp-receipt-card-total ${cls}`}>
-          {money(p.amount, p.currency)}
-        </strong>
-      </div>
-      <div className="rp-receipt-card-meta">
-        <span>
-          {p.paymentMethod || "MoMo"}
-          {ok ? " · Paid" : fail ? " · Failed" : " · Pending"}
-        </span>
-        <span>···{p.transactionRef.slice(-6)}</span>
-      </div>
-    </button>
+        <div className="rp-receipt-card-meta">
+          <span>
+            {p.paymentMethod || "MoMo"}
+            {ok ? " · Paid" : fail ? " · Failed" : " · Pending"}
+          </span>
+          <span>···{p.transactionRef.slice(-6)}</span>
+        </div>
+      </button>
+      {onDelete && (
+        <button
+          type="button"
+          className="rp-receipt-card-delete"
+          aria-label="Delete receipt"
+          title="Delete receipt"
+          onClick={onDelete}
+        >
+          <Trash2 size={14} />
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -2336,8 +2405,18 @@ function RentReceiptPaper({
 }) {
   const stamp = receiptStamp(p, totalRent, balance);
   const when = p.paidAt ?? p.createdAt;
-  const periodText =
-    period && /^\d{4}-\d{2}$/.test(period) ? periodLabel(period) : period || "—";
+  const periodText = (() => {
+    if (!period) return "—";
+    if (/^\d{4}-\d{2}$/.test(period)) return periodLabel(period);
+    if (period.includes(",")) {
+      return period
+        .split(",")
+        .map((s) => s.trim())
+        .map((s) => (/^\d{4}-\d{2}$/.test(s) ? periodLabel(s) : s))
+        .join(", ");
+    }
+    return period;
+  })();
   const receiptNo = p.transactionRef;
   const dateTime = (() => {
     try {

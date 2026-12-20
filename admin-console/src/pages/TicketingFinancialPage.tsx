@@ -1,5 +1,5 @@
 
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Ticket, TrendingUp } from 'lucide-react'
 import { InlineSpinner } from '../components/LoadingSpinner'
 import { PaginationBar } from '../components/PaginationBar'
@@ -19,7 +19,17 @@ export default function TicketingFinancialPage() {
   const [events, setEvents] = useState<CreatedEventSummary[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const eventsPagination = usePagination(events, { initialPageSize: 10 })
+  const sortedEvents = useMemo(
+    () =>
+      [...events].sort(
+        (a, b) =>
+          (b.paidTickets ?? 0) - (a.paidTickets ?? 0) ||
+          (b.attendeeTickets ?? 0) - (a.attendeeTickets ?? 0) ||
+          a.eventName.localeCompare(b.eventName),
+      ),
+    [events],
+  )
+  const eventsPagination = usePagination(sortedEvents, { initialPageSize: 10 })
 
   useEffect(() => {
     ticketsApi.listCreatedEvents()

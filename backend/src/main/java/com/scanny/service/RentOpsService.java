@@ -1,5 +1,7 @@
 package com.scanny.service;
 
+import com.scanny.accounting.AccountingEvent;
+import com.scanny.accounting.AccountingEventPublisher;
 import com.scanny.dto.RentDtos;
 import com.scanny.entity.RentAccount;
 import com.scanny.entity.RentChecklist;
@@ -71,6 +73,7 @@ public class RentOpsService {
     private final RentChecklistItemRepository checklistItemRepository;
     private final AuditService auditService;
     private final TransactionTemplate transactionTemplate;
+    private final AccountingEventPublisher accountingEventPublisher;
 
     public RentOpsService(
             RentPropertyService propertyService,
@@ -83,7 +86,8 @@ public class RentOpsService {
             RentChecklistRepository checklistRepository,
             RentChecklistItemRepository checklistItemRepository,
             AuditService auditService,
-            PlatformTransactionManager transactionManager) {
+            PlatformTransactionManager transactionManager,
+            AccountingEventPublisher accountingEventPublisher) {
         this.propertyService = propertyService;
         this.unitRepository = unitRepository;
         this.tenantRepository = tenantRepository;
@@ -95,6 +99,7 @@ public class RentOpsService {
         this.checklistItemRepository = checklistItemRepository;
         this.auditService = auditService;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
+        this.accountingEventPublisher = accountingEventPublisher;
     }
 
     // ── Deposit ledger ────────────────────────────────────────────────────────
@@ -148,6 +153,9 @@ public class RentOpsService {
                 ? lease.getTenant().getId()
                 : tenantRepository.findByUnit_IdAndActiveTrue(unitId).map(RentTenant::getId).orElse(null);
 
+        long mgmtFee = "RECEIVED".equals(entryType) ? property.computeManagementFee(req.amount()) : 0L;
+        long platCut = "RECEIVED".equals(entryType) ? property.computePlatformCut(mgmtFee) : 0L;
+
         RentDepositLedgerEntry entry = new RentDepositLedgerEntry();
         entry.setId(UUID.randomUUID().toString());
         entry.setLeaseId(lease != null ? lease.getId() : null);
@@ -156,10 +164,34 @@ public class RentOpsService {
         entry.setTenantId(tenantId);
         entry.setEntryType(entryType);
         entry.setAmount(req.amount());
+        entry.setManagementFeeAmount(mgmtFee);
+        entry.setPlatformCutAmount(platCut);
         entry.setNote(req.note() != null && !req.note().isBlank() ? req.note().trim() : null);
         entry.setCreatedAt(Instant.now());
         entry.setCreatedBy(account.getEmail());
         depositLedgerRepository.save(entry);
+
+        if ("RECEIVED".equals(entryType) && accountingEventPublisher != null) {
+            try {
+                long gross = entry.getAmount();
+                long platformFee = entry.getPlatformCutAmount();
+                long net = Math.max(0L, gross - platformFee);
+                accountingEventPublisher.publish(new AccountingEvent(
+                        "RENT_DEPOSIT:" + entry.getId(),
+                        "RENT_PAYMENT_RECEIVED",
+                        "RENT",
+                        "DEP-" + entry.getId(),
+                        gross, platformFee, net,
+                        0L, 0L, 0L,
+                        null, propertyId, tenantId, null,
+                        "CASH",
+                        "Security deposit received — " + entry.getId(),
+                        null
+                ));
+            } catch (Exception ignored) {
+                // Best-effort accounting event; never roll back deposit recording
+            }
+        }
 
         if ("RECEIVED".equals(entryType) && lease != null && !lease.isSecurityDepositReceived()) {
             lease.setSecurityDepositReceived(true);

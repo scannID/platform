@@ -216,7 +216,7 @@ public class RentPaymentService {
         }
         String status  = (charge != null) ? charge.getStatus().name() : "UNPAID";
 
-        List<RentDtos.PaymentSummary> recent = recentPayments(charge);
+        List<RentDtos.PaymentSummary> recent = recentPayments(tenant, charge);
         String firstName = firstWord(tenant.getName());
 
         // Lease context fields
@@ -304,7 +304,7 @@ public class RentPaymentService {
         String status  = (charge != null) ? charge.getStatus().name()
                        : (tenant != null ? "UNPAID" : null);
 
-        List<RentDtos.PaymentSummary> recent = recentPayments(charge);
+        List<RentDtos.PaymentSummary> recent = recentPayments(tenant, charge);
         String firstName = (tenant != null) ? firstWord(tenant.getName()) : null;
 
         // Lease context fields
@@ -1205,25 +1205,79 @@ public class RentPaymentService {
     }
 
     /**
-     * Returns payments toward this charge (Completed + Pending), newest first.
-     * Pending rows are included so the pay page can show in-flight amounts
-     * that already reserve part of the month's rent.
+     * Returns all payments for this tenant across every charge (Completed + Pending),
+     * newest first, with multi-month payments collapsed by {@code paymentGroupRef}
+     * into a single receipt carrying the full combined amount and all covered periods.
      */
-    private List<RentDtos.PaymentSummary> recentPayments(RentCharge charge) {
-        if (charge == null || charge.getPayments() == null) return List.of();
-        return charge.getPayments().stream()
-                .filter(p -> p.getStatus() == RentPaymentStatus.Completed
-                        || p.getStatus() == RentPaymentStatus.Pending)
-                .sorted((a, b) -> {
-                    Instant at = a.getPaidAt() != null ? a.getPaidAt() : a.getCreatedAt();
-                    Instant bt = b.getPaidAt() != null ? b.getPaidAt() : b.getCreatedAt();
-                    if (at == null && bt == null) return 0;
-                    if (at == null) return 1;
-                    if (bt == null) return -1;
-                    return bt.compareTo(at);
+    private List<RentDtos.PaymentSummary> recentPayments(RentTenant tenant, RentCharge charge) {
+        List<RentPayment> raw;
+        if (tenant != null) {
+            raw = paymentRepository.findRecentByTenantId(
+                    tenant.getId(), org.springframework.data.domain.PageRequest.of(0, 200));
+        } else if (charge != null && charge.getPayments() != null) {
+            raw = charge.getPayments().stream()
+                    .filter(p -> p.getStatus() == RentPaymentStatus.Completed
+                            || p.getStatus() == RentPaymentStatus.Pending)
+                    .sorted((a, b) -> {
+                        Instant at = a.getPaidAt() != null ? a.getPaidAt() : a.getCreatedAt();
+                        Instant bt = b.getPaidAt() != null ? b.getPaidAt() : b.getCreatedAt();
+                        if (at == null && bt == null) return 0;
+                        if (at == null) return 1;
+                        if (bt == null) return -1;
+                        return bt.compareTo(at);
+                    })
+                    .toList();
+        } else {
+            return List.of();
+        }
+
+        // Collapse sibling rows created by one multi-month payment into one receipt.
+        Map<String, List<RentPayment>> grouped = new java.util.LinkedHashMap<>();
+        for (RentPayment p : raw) {
+            String key = (p.getPaymentGroupRef() != null && !p.getPaymentGroupRef().isBlank())
+                    ? p.getPaymentGroupRef()
+                    : p.getTransactionRef();
+            grouped.computeIfAbsent(key, k -> new java.util.ArrayList<>()).add(p);
+        }
+
+        return grouped.entrySet().stream()
+                .limit(50)
+                .map(entry -> {
+                    String groupRef = entry.getKey();
+                    List<RentPayment> rows = entry.getValue();
+                    if (rows.size() == 1) {
+                        return RentDtos.PaymentSummary.from(rows.get(0));
+                    }
+                    RentPayment primary = rows.stream()
+                            .filter(r -> groupRef.equals(r.getTransactionRef()))
+                            .findFirst()
+                            .orElse(rows.get(0));
+                    long totalAmount = rows.stream().mapToLong(RentPayment::getAmount).sum();
+                    String periods = rows.stream()
+                            .map(r -> {
+                                try {
+                                    return r.getCharge() != null ? r.getCharge().getPeriodLabel() : null;
+                                } catch (Exception ignored) {
+                                    return null;
+                                }
+                            })
+                            .filter(s -> s != null && !s.isBlank())
+                            .distinct()
+                            .sorted()
+                            .collect(java.util.stream.Collectors.joining(", "));
+                    return new RentDtos.PaymentSummary(
+                            primary.getId(),
+                            groupRef,
+                            totalAmount,
+                            primary.getCurrency(),
+                            primary.getPaymentMethod().name(),
+                            primary.getStatus().name(),
+                            primary.getPaidAt(),
+                            primary.getFailedAt(),
+                            primary.getFailureReason(),
+                            primary.getCreatedAt(),
+                            periods.isEmpty() ? null : periods);
                 })
-                .limit(20)
-                .map(RentDtos.PaymentSummary::from)
                 .toList();
     }
 

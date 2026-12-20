@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { InlineSpinner } from '../components/LoadingSpinner'
 import { PaginationBar } from '../components/PaginationBar'
@@ -16,7 +17,14 @@ export default function CatalogPage() {
   const { data, loading, error } = useCatalog()
   const items = data?.items ?? []
   const summary = data?.summary
-  const pagination = usePagination(items, { initialPageSize: 10 })
+  const sortedItems = useMemo(
+    () =>
+      [...items].sort(
+        (a, b) => (b.price ?? 0) - (a.price ?? 0) || (b.orders ?? 0) - (a.orders ?? 0),
+      ),
+    [items],
+  )
+  const pagination = usePagination(sortedItems, { initialPageSize: 10 })
 
   return (
     <>

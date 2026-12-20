@@ -1,6 +1,7 @@
 package com.scanny.repository;
 
 import com.scanny.entity.RentDepositLedgerEntry;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -52,4 +53,54 @@ public interface RentDepositLedgerRepository extends JpaRepository<RentDepositLe
     /** Recent refund rows across properties (newest first). */
     List<RentDepositLedgerEntry> findByPropertyIdInAndEntryTypeOrderByCreatedAtDesc(
             Collection<String> propertyIds, String entryType);
+
+    /** Total security deposit amounts received across all properties (all time). */
+    @Query("SELECT COALESCE(SUM(e.amount), 0) FROM RentDepositLedgerEntry e WHERE e.entryType = 'RECEIVED'")
+    long sumReceivedAllTime();
+
+    /** Total security deposit amounts received in [from, to). */
+    @Query("SELECT COALESCE(SUM(e.amount), 0) FROM RentDepositLedgerEntry e WHERE e.entryType = 'RECEIVED' AND e.createdAt >= :from AND e.createdAt < :to")
+    long sumReceivedBetween(@Param("from") Instant from, @Param("to") Instant to);
+
+    /** Total management fee snapshotted on RECEIVED deposits (all time). */
+    @Query("SELECT COALESCE(SUM(e.managementFeeAmount), 0) FROM RentDepositLedgerEntry e WHERE e.entryType = 'RECEIVED'")
+    long sumManagementFeeAllTime();
+
+    /** Total management fee snapshotted on RECEIVED deposits in [from, to). */
+    @Query("SELECT COALESCE(SUM(e.managementFeeAmount), 0) FROM RentDepositLedgerEntry e WHERE e.entryType = 'RECEIVED' AND e.createdAt >= :from AND e.createdAt < :to")
+    long sumManagementFeeBetween(@Param("from") Instant from, @Param("to") Instant to);
+
+    /** Total Koddly platform cut snapshotted on RECEIVED deposits (all time). */
+    @Query("SELECT COALESCE(SUM(e.platformCutAmount), 0) FROM RentDepositLedgerEntry e WHERE e.entryType = 'RECEIVED'")
+    long sumPlatformCutAllTime();
+
+    /** Total Koddly platform cut snapshotted on RECEIVED deposits in [from, to). */
+    @Query("SELECT COALESCE(SUM(e.platformCutAmount), 0) FROM RentDepositLedgerEntry e WHERE e.entryType = 'RECEIVED' AND e.createdAt >= :from AND e.createdAt < :to")
+    long sumPlatformCutBetween(@Param("from") Instant from, @Param("to") Instant to);
+
+    /** Management fee snapshotted on RECEIVED deposits for one property in [from, to). */
+    @Query("SELECT COALESCE(SUM(e.managementFeeAmount), 0) FROM RentDepositLedgerEntry e WHERE e.propertyId = :propertyId AND e.entryType = 'RECEIVED' AND e.createdAt >= :from AND e.createdAt < :to")
+    long sumManagementFeeByPropertyIdBetween(
+            @Param("propertyId") String propertyId,
+            @Param("from") Instant from,
+            @Param("to") Instant to);
+
+    /** Koddly platform cut snapshotted on RECEIVED deposits for one property in [from, to). */
+    @Query("SELECT COALESCE(SUM(e.platformCutAmount), 0) FROM RentDepositLedgerEntry e WHERE e.propertyId = :propertyId AND e.entryType = 'RECEIVED' AND e.createdAt >= :from AND e.createdAt < :to")
+    long sumPlatformCutByPropertyIdBetween(
+            @Param("propertyId") String propertyId,
+            @Param("from") Instant from,
+            @Param("to") Instant to);
+
+    /** Per-property RECEIVED deposit totals: [propertyId, amount, managementCut, platformCut]. */
+    @Query("""
+        SELECT e.propertyId,
+               COALESCE(SUM(e.amount), 0),
+               COALESCE(SUM(e.managementFeeAmount), 0),
+               COALESCE(SUM(e.platformCutAmount), 0)
+        FROM RentDepositLedgerEntry e
+        WHERE e.entryType = 'RECEIVED'
+        GROUP BY e.propertyId
+        """)
+    List<Object[]> sumReceivedPerProperty();
 }
