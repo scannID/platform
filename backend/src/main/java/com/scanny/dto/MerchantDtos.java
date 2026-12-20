@@ -33,6 +33,18 @@ public class MerchantDtos {
         
         String businessDescription,
         String businessAddress,
+        @Size(max = 128)
+        String businessCity,
+        @Size(max = 255)
+        String ownerName,
+        @Size(max = 32)
+        String idType,
+        @Size(max = 64)
+        String nationalIdNumber,
+        @Size(max = 64)
+        String businessRegistrationNumber,
+        @Size(max = 2000)
+        String kycNotes,
         String referralCode,
 
         /**

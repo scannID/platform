@@ -1081,7 +1081,7 @@ export default function App({
             >
               <Menu className="size-3.5" />
             </Button>
-            {!showAddItem && !editingItem && !staffMode && businessSupportsOffers(business.type) && (
+            {!showAddItem && !editingItem && !staffMode && view !== 'account' && businessSupportsOffers(business.type) && (
               <Button
                 variant={view === 'customers' ? 'default' : 'outline'}
                 size="icon-sm"
@@ -1090,12 +1090,6 @@ export default function App({
                 onClick={() => setView('customers')}
               >
                 <Gift className="size-3.5" />
-              </Button>
-            )}
-            {!showAddItem && !editingItem && view === 'account' && (
-              <Button className="" size="sm" onClick={() => { setAddItemSection('food'); setEditingItem(null); setShowAddItem(true) }}>
-                <Plus className="size-3.5" />
-                Add item
               </Button>
             )}
             {/* Inventory toolbar — search + add ingredient */}

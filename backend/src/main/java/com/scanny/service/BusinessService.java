@@ -386,7 +386,10 @@ public class BusinessService {
             business.setMerchantId(merchantId);
             business.setQrToken(qrToken);
             business.setName(merchant.getBusinessName());
-            business.setOwnerName(merchant.getBusinessName());
+            business.setOwnerName(
+                    merchant.getOwnerName() != null && !merchant.getOwnerName().isBlank()
+                            ? merchant.getOwnerName().trim()
+                            : merchant.getBusinessName());
             business.setPhone(merchant.getPhoneNumber() != null ? merchant.getPhoneNumber() : "");
             business.setType(type);
             business.setTableLabel(starterCatalogService.defaultTableLabel(type));

@@ -26,6 +26,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -63,32 +64,15 @@ public class AdminMerchantsService {
         String type
     ) {
         List<Business> allBusinesses = businessRepository.findAll();
+        List<Merchant> allMerchants = merchantRepository.findAll();
 
-        List<Business> filteredBusinesses = allBusinesses.stream()
-            .filter(b -> search == null || search.isEmpty() ||
-                b.getName().toLowerCase().contains(search.toLowerCase()) ||
-                b.getOwnerName().toLowerCase().contains(search.toLowerCase()) ||
-                b.getId().toLowerCase().contains(search.toLowerCase()))
-            .filter(b -> type == null || type.isEmpty() ||
-                b.getType().name().equalsIgnoreCase(type))
-            .toList();
-
-        Map<String, Merchant.MerchantStatus> statusByMerchantId = merchantRepository.findAll().stream()
+        Map<String, Merchant.MerchantStatus> statusByMerchantId = allMerchants.stream()
             .collect(Collectors.toMap(m -> m.getId().toString(), Merchant::getStatus, (a, b2) -> a));
 
-        if (status != null && !status.isEmpty()) {
-            filteredBusinesses = filteredBusinesses.stream()
-                .filter(b -> resolveStatusString(b, statusByMerchantId).equalsIgnoreCase(status))
-                .toList();
-        }
-
-        int total = filteredBusinesses.size();
-        int totalPages = (int) Math.ceil((double) total / limit);
-        int start = (page - 1) * limit;
-        int end = Math.min(start + limit, total);
-
-        List<Business> paginatedBusinesses = filteredBusinesses.subList(
-            Math.min(start, total), Math.min(end, total));
+        Set<String> merchantIdsWithBusiness = allBusinesses.stream()
+            .map(Business::getMerchantId)
+            .filter(id -> id != null && !id.isBlank())
+            .collect(Collectors.toSet());
 
         Map<String, long[]> statsByMerchant = orderRepository.aggregateCompletedByMerchant(OrderStatus.Completed)
             .stream()
@@ -97,22 +81,57 @@ public class AdminMerchantsService {
                 row -> new long[]{((Number) row[1]).longValue(), ((Number) row[2]).longValue()}
             ));
 
-        List<AdminMerchantDtos.MerchantListItem> merchantItems = paginatedBusinesses.stream()
-            .map(business -> {
-                long[] stats = statsByMerchant.getOrDefault(
-                    business.getMerchantId(),
-                    statsByMerchant.getOrDefault(business.getId(), new long[]{0, 0}));
-                String statusStr = resolveStatusString(business, statusByMerchantId);
-                return AdminMerchantDtos.MerchantListItem.from(business, (int) stats[0], stats[1], statusStr);
-            })
+        List<AdminMerchantDtos.MerchantListItem> allItems = new ArrayList<>();
+
+        for (Business business : allBusinesses) {
+            long[] stats = statsByMerchant.getOrDefault(
+                business.getMerchantId(),
+                statsByMerchant.getOrDefault(business.getId(), new long[]{0, 0}));
+            String statusStr = resolveStatusString(business, statusByMerchantId);
+            allItems.add(AdminMerchantDtos.MerchantListItem.from(business, (int) stats[0], stats[1], statusStr));
+        }
+
+        // Include newly registered / pending-verification merchants that haven't logged in yet
+        // (no Business row provisioned until first login).
+        for (Merchant merchant : allMerchants) {
+            String mid = merchant.getId().toString();
+            if (!merchantIdsWithBusiness.contains(mid)) {
+                allItems.add(AdminMerchantDtos.MerchantListItem.fromPendingMerchant(
+                    merchant, statusToString(merchant.getStatus())));
+            }
+        }
+
+        // Newest merchants first so newly created accounts are immediately visible at the top.
+        allItems.sort(Comparator.comparing(AdminMerchantDtos.MerchantListItem::joinedAt).reversed());
+
+        String searchLower = (search == null || search.isBlank()) ? null : search.toLowerCase();
+
+        List<AdminMerchantDtos.MerchantListItem> filtered = allItems.stream()
+            .filter(item -> searchLower == null ||
+                (item.name() != null && item.name().toLowerCase().contains(searchLower)) ||
+                (item.owner() != null && item.owner().toLowerCase().contains(searchLower)) ||
+                (item.id() != null && item.id().toLowerCase().contains(searchLower)))
+            .filter(item -> type == null || type.isEmpty() ||
+                (item.type() != null && item.type().equalsIgnoreCase(type)))
+            .filter(item -> status == null || status.isEmpty() ||
+                (item.status() != null && item.status().equalsIgnoreCase(status)))
             .toList();
+
+        // Summary reflects all merchants matching search/type/status (not just the current page).
+        long activeCount    = filtered.stream().filter(m -> "active".equals(m.status())).count();
+        long pendingCount   = filtered.stream().filter(m -> "pending".equals(m.status())).count();
+        long suspendedCount = filtered.stream().filter(m -> "suspended".equals(m.status())).count();
+
+        int total = filtered.size();
+        int totalPages = (int) Math.ceil((double) total / limit);
+        int start = (page - 1) * limit;
+        int end = Math.min(start + limit, total);
+
+        List<AdminMerchantDtos.MerchantListItem> merchantItems = filtered.subList(
+            Math.min(start, total), Math.min(end, total));
 
         AdminMerchantDtos.PaginationInfo pagination =
             new AdminMerchantDtos.PaginationInfo(page, limit, total, totalPages);
-
-        long activeCount    = merchantItems.stream().filter(m -> "active".equals(m.status())).count();
-        long pendingCount   = merchantItems.stream().filter(m -> "pending".equals(m.status())).count();
-        long suspendedCount = merchantItems.stream().filter(m -> "suspended".equals(m.status())).count();
 
         AdminMerchantDtos.MerchantSummary summary =
             new AdminMerchantDtos.MerchantSummary(total, activeCount, pendingCount, suspendedCount);
@@ -122,8 +141,13 @@ public class AdminMerchantsService {
 
     @Transactional(readOnly = true)
     public AdminMerchantDtos.MerchantDetails getMerchantDetails(String merchantId) {
-        Business business = businessRepository.findById(merchantId)
-            .orElseThrow(() -> new ApiException(404, "Merchant not found: " + merchantId));
+        Optional<Business> businessOpt = businessRepository.findById(merchantId);
+        if (businessOpt.isEmpty()) {
+            Merchant pending = tryFindMerchant(merchantId)
+                .orElseThrow(() -> new ApiException(404, "Merchant not found: " + merchantId));
+            return AdminMerchantDtos.MerchantDetails.fromPendingMerchant(pending, statusToString(pending.getStatus()));
+        }
+        Business business = businessOpt.get();
 
         String statusStr = resolveMerchantStatus(business);
         List<Order> completedOrders = orderRepository.findByBusinessIdOrderByCreatedAtDesc(merchantId).stream()
@@ -139,8 +163,18 @@ public class AdminMerchantsService {
     public AdminMerchantDtos.MerchantActivityResponse getMerchantActivity(
             String businessId, int page, int limit) {
 
-        Business business = businessRepository.findById(businessId)
-            .orElseThrow(() -> new ApiException(404, "Merchant not found: " + businessId));
+        Optional<Business> businessOpt = businessRepository.findById(businessId);
+        if (businessOpt.isEmpty()) {
+            Merchant pending = tryFindMerchant(businessId)
+                .orElseThrow(() -> new ApiException(404, "Merchant not found: " + businessId));
+            String lastLogin = pending.getLastLoginAt() != null ? pending.getLastLoginAt().toString() : null;
+            return new AdminMerchantDtos.MerchantActivityResponse(
+                new AdminMerchantDtos.MerchantActivitySummary(0, 0, 0, 0, 0, 0, 0, lastLogin, "UGX"),
+                List.of(),
+                new AdminMerchantDtos.PaginationInfo(page, limit, 0, 0)
+            );
+        }
+        Business business = businessOpt.get();
 
         // ── Summary stats ────────────────────────────────────────────────────
         List<Order> allOrders = orderRepository.findByBusinessIdOrderByCreatedAtDesc(businessId);
@@ -238,8 +272,12 @@ public class AdminMerchantsService {
     public AdminMerchantDtos.MerchantOrdersResponse getMerchantOrders(
             String businessId, int page, int limit) {
 
-        businessRepository.findById(businessId)
-            .orElseThrow(() -> new ApiException(404, "Merchant not found: " + businessId));
+        if (businessRepository.findById(businessId).isEmpty()) {
+            tryFindMerchant(businessId)
+                .orElseThrow(() -> new ApiException(404, "Merchant not found: " + businessId));
+            return new AdminMerchantDtos.MerchantOrdersResponse(
+                List.of(), new AdminMerchantDtos.PaginationInfo(page, limit, 0, 0));
+        }
 
         List<Order> all = orderRepository.findByBusinessIdOrderByCreatedAtDesc(businessId);
         int total  = all.size();
@@ -270,8 +308,12 @@ public class AdminMerchantsService {
     public AdminMerchantDtos.MerchantPaymentsResponse getMerchantPayments(
             String businessId, int page, int limit) {
 
-        businessRepository.findById(businessId)
-            .orElseThrow(() -> new ApiException(404, "Merchant not found: " + businessId));
+        if (businessRepository.findById(businessId).isEmpty()) {
+            tryFindMerchant(businessId)
+                .orElseThrow(() -> new ApiException(404, "Merchant not found: " + businessId));
+            return new AdminMerchantDtos.MerchantPaymentsResponse(
+                List.of(), new AdminMerchantDtos.PaginationInfo(page, limit, 0, 0));
+        }
 
         Page<PaymentIntent> result = paymentIntentRepository.findByBusinessIdOrderByCreatedAtDesc(
             businessId, PageRequest.of(page - 1, limit));
@@ -299,8 +341,12 @@ public class AdminMerchantsService {
     public AdminMerchantDtos.MerchantScansResponse getMerchantScans(
             String businessId, int page, int limit) {
 
-        businessRepository.findById(businessId)
-            .orElseThrow(() -> new ApiException(404, "Merchant not found: " + businessId));
+        if (businessRepository.findById(businessId).isEmpty()) {
+            tryFindMerchant(businessId)
+                .orElseThrow(() -> new ApiException(404, "Merchant not found: " + businessId));
+            return new AdminMerchantDtos.MerchantScansResponse(
+                List.of(), 0L, new AdminMerchantDtos.PaginationInfo(page, limit, 0, 0));
+        }
 
         Page<QrScanEvent> result = qrScanEventRepository.findByBusinessId(
             businessId, PageRequest.of(page - 1, limit, Sort.by(Sort.Direction.DESC, "scannedAt")));
@@ -343,9 +389,6 @@ public class AdminMerchantsService {
         String businessId,
         AdminMerchantDtos.UpdateMerchantStatusRequest request
     ) {
-        Business business = businessRepository.findById(businessId)
-            .orElseThrow(() -> new ApiException(404, "Merchant not found: " + businessId));
-
         Merchant.MerchantStatus newStatus;
         try {
             newStatus = Merchant.MerchantStatus.valueOf(request.status().toUpperCase());
@@ -353,19 +396,42 @@ public class AdminMerchantsService {
             throw new ApiException(400, "Invalid status. Use: ACTIVE, SUSPENDED, CLOSED, PENDING_VERIFICATION");
         }
 
+        Optional<Business> businessOpt = businessRepository.findById(businessId);
+        if (businessOpt.isEmpty()) {
+            Merchant pending = tryFindMerchant(businessId)
+                .orElseThrow(() -> new ApiException(404, "Merchant not found: " + businessId));
+            validateStatusTransition(pending.getStatus(), newStatus);
+            pending.setStatus(newStatus);
+            if (newStatus == Merchant.MerchantStatus.SUSPENDED || newStatus == Merchant.MerchantStatus.CLOSED) {
+                pending.setSuspensionReason(request.reason());
+            } else {
+                pending.setSuspensionReason(null);
+            }
+            merchantRepository.save(pending);
+            auditService.success("MERCHANT_STATUS_CHANGE", "merchant", businessId,
+                Map.of("newStatus", newStatus.name(),
+                       "reason", request.reason() != null ? request.reason() : ""));
+            return AdminMerchantDtos.MerchantDetails.fromPendingMerchant(pending, statusToString(newStatus));
+        }
+
+        Business business = businessOpt.get();
+
         // Only propagate status to the shared Merchant record when the targeted
         // business is the primary (or only) branch.  Changing a non-primary branch
         // must never bleed through to sibling branches via the shared Merchant row.
         boolean isPrimaryBranch = business.isPrimary()
                 || businessRepository.countByMerchantId(business.getMerchantId()) == 1;
 
-        if (isPrimaryBranch) {
-            Optional<Merchant> merchantOpt = tryFindMerchant(business.getMerchantId());
-            if (merchantOpt.isPresent()) {
-                Merchant merchant = merchantOpt.get();
-                merchant.setStatus(newStatus);
-                merchantRepository.save(merchant);
-            }
+        Optional<Merchant> merchantOpt = tryFindMerchant(business.getMerchantId());
+        Merchant.MerchantStatus currentStatus = merchantOpt
+                .map(Merchant::getStatus)
+                .orElse(business.isAcceptingOrders() ? Merchant.MerchantStatus.ACTIVE : Merchant.MerchantStatus.SUSPENDED);
+        validateStatusTransition(currentStatus, newStatus);
+
+        if (isPrimaryBranch && merchantOpt.isPresent()) {
+            Merchant merchant = merchantOpt.get();
+            merchant.setStatus(newStatus);
+            merchantRepository.save(merchant);
         }
 
         if (newStatus == Merchant.MerchantStatus.SUSPENDED || newStatus == Merchant.MerchantStatus.CLOSED) {
@@ -399,9 +465,14 @@ public class AdminMerchantsService {
 
     @Transactional
     public void deleteMerchant(String merchantId) {
-        Business business = businessRepository.findById(merchantId)
+        Optional<Business> businessOpt = businessRepository.findById(merchantId);
+        if (businessOpt.isPresent()) {
+            businessRepository.delete(businessOpt.get());
+            return;
+        }
+        Merchant pending = tryFindMerchant(merchantId)
             .orElseThrow(() -> new ApiException(404, "Merchant not found: " + merchantId));
-        businessRepository.delete(business);
+        merchantRepository.delete(pending);
     }
 
     // ── helpers ───────────────────────────────────────────────────────────────
@@ -439,6 +510,24 @@ public class AdminMerchantsService {
             return business.isAcceptingOrders() ? "active" : "suspended";
         }
         return business.isAcceptingOrders() ? "active" : "suspended";
+    }
+
+    private static void validateStatusTransition(
+            Merchant.MerchantStatus currentStatus,
+            Merchant.MerchantStatus targetStatus
+    ) {
+        if (currentStatus == Merchant.MerchantStatus.PENDING_VERIFICATION) {
+            if (targetStatus == Merchant.MerchantStatus.ACTIVE) {
+                throw new ApiException(400, "Pending accounts can only be activated via email verification.");
+            }
+            if (targetStatus == Merchant.MerchantStatus.SUSPENDED) {
+                throw new ApiException(400, "Only active accounts can be suspended.");
+            }
+        }
+        if (targetStatus == Merchant.MerchantStatus.SUSPENDED
+                && currentStatus != Merchant.MerchantStatus.ACTIVE) {
+            throw new ApiException(400, "Only active accounts can be suspended.");
+        }
     }
 
     private static String statusToString(Merchant.MerchantStatus status) {

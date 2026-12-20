@@ -55,6 +55,11 @@ public class H2PreHibernateColumnPatch {
                     "BIGINT NOT NULL DEFAULT 0");
             ensureColumn(stmt, "rent_payments", "platform_cut_amount",
                     "BIGINT NOT NULL DEFAULT 0");
+            // Security deposit management fee & Koddly platform cut (V92)
+            ensureColumn(stmt, "rent_deposit_ledger", "management_fee_amount",
+                    "BIGINT NOT NULL DEFAULT 0");
+            ensureColumn(stmt, "rent_deposit_ledger", "platform_cut_amount",
+                    "BIGINT NOT NULL DEFAULT 0");
             ensureColumn(stmt, "rent_maintenance_requests", "board_order",
                     "INTEGER NOT NULL DEFAULT 0");
             ensureColumn(stmt, "rent_charges", "charge_type",
@@ -91,7 +96,14 @@ public class H2PreHibernateColumnPatch {
             ensureColumn(stmt, "rent_lease_reminders", "last_error", "CLOB");
             // Late-fee period labels exceed YYYY-MM (e.g. 2026-11-LATE_FEE-123)
             widenVarchar(stmt, "rent_charges", "period_label", 64);
-            log.info("[H2PreHibernateColumnPatch] Ensured broadcast + order + rent ops + CRM + rent account + V89 columns before Hibernate");
+            // Merchant low-level KYC (V93)
+            ensureColumn(stmt, "merchants", "owner_name", "VARCHAR(255)");
+            ensureColumn(stmt, "merchants", "id_type", "VARCHAR(32)");
+            ensureColumn(stmt, "merchants", "national_id_number", "VARCHAR(64)");
+            ensureColumn(stmt, "merchants", "business_city", "VARCHAR(128)");
+            ensureColumn(stmt, "merchants", "business_registration_number", "VARCHAR(64)");
+            ensureColumn(stmt, "merchants", "kyc_notes", "CLOB");
+            log.info("[H2PreHibernateColumnPatch] Ensured broadcast + order + rent ops + CRM + rent account + V89 + merchant KYC columns before Hibernate");
         } catch (Exception e) {
             throw new RuntimeException("Failed to patch H2 NOT NULL columns before Hibernate", e);
         }

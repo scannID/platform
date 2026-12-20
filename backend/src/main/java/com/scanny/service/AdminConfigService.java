@@ -52,6 +52,7 @@ public class AdminConfigService {
         ),
         "payments", Map.of(
             "defaultCurrency", "UGX",
+            "orderServiceFeeUgx", 700,
             "minOrderAmount", 1000,
             "maxOrderAmount", 5000000,
             "paymentGatewayUrl", "https://payments.scanny.app"

@@ -1,6 +1,9 @@
 package com.scanny.dto.admin;
 
 import com.scanny.entity.Business;
+import com.scanny.entity.Merchant;
+import java.time.Instant;
+import java.time.ZoneId;
 import java.util.List;
 
 public class AdminMerchantDtos {
@@ -29,6 +32,28 @@ public class AdminMerchantDtos {
                 "UGX",
                 status,
                 business.getCreatedAt().toString()
+            );
+        }
+
+        public static MerchantListItem fromPendingMerchant(Merchant merchant, String status) {
+            String owner = merchant.getOwnerName() != null && !merchant.getOwnerName().isBlank()
+                ? merchant.getOwnerName()
+                : merchant.getEmail();
+            String joinedAt = merchant.getCreatedAt() != null
+                ? merchant.getCreatedAt().atZone(ZoneId.systemDefault()).toInstant().toString()
+                : Instant.now().toString();
+            String type = merchant.getBusinessType() != null ? merchant.getBusinessType().name() : "RESTAURANT";
+            return new MerchantListItem(
+                merchant.getId().toString(),
+                merchant.getBusinessName(),
+                owner,
+                type,
+                "Basic",
+                0,
+                0L,
+                "UGX",
+                status,
+                joinedAt
             );
         }
     }
@@ -91,6 +116,28 @@ public class AdminMerchantDtos {
                 new MerchantStatistics(totalOrders, totalRevenue, avgOrderValue, "UGX"),
                 business.getCreatedAt().toString(),
                 java.time.Instant.now().toString()
+            );
+        }
+
+        public static MerchantDetails fromPendingMerchant(Merchant merchant, String status) {
+            String owner = merchant.getOwnerName() != null && !merchant.getOwnerName().isBlank()
+                ? merchant.getOwnerName()
+                : merchant.getEmail();
+            String joinedAt = merchant.getCreatedAt() != null
+                ? merchant.getCreatedAt().atZone(ZoneId.systemDefault()).toInstant().toString()
+                : Instant.now().toString();
+            String type = merchant.getBusinessType() != null ? merchant.getBusinessType().name() : "RESTAURANT";
+            return new MerchantDetails(
+                merchant.getId().toString(),
+                merchant.getBusinessName(),
+                new MerchantOwner(owner, merchant.getEmail(), merchant.getPhoneNumber() != null ? merchant.getPhoneNumber() : ""),
+                type,
+                "Basic",
+                status,
+                merchant.getQrCodeToken() != null ? merchant.getQrCodeToken() : "",
+                new MerchantStatistics(0, 0L, 0L, "UGX"),
+                joinedAt,
+                joinedAt
             );
         }
     }

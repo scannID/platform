@@ -47,6 +47,7 @@ import {
 import { Toaster } from '@/components/ui/sonner'
 import OverviewPage from './pages/OverviewPage'
 import MerchantsPage from './pages/MerchantsPage'
+import AddMerchantPage from './pages/AddMerchantPage'
 import OrdersPage from './pages/OrdersPage'
 // Ticketing module disabled
 // import TicketingPage from './pages/TicketingPage'
@@ -77,7 +78,7 @@ import { adminUsersApi } from './api/services'
 import type { AdminPermission, AdminMeResponse } from './api/types'
 
 type View =
-  | 'overview' | 'merchants' | 'orders' | 'ticketing'
+  | 'overview' | 'merchants' | 'add-merchant' | 'orders' | 'ticketing'
   | 'users' | 'communications' | 'revenue' | 'cash-collections'
   | 'qr-activity' | 'cookie-consent' | 'reports' | 'funnel-drops'
   | 'system' | 'audit' | 'configs' | 'admins' | 'rent-properties' | 'rent-add-manager'
@@ -98,6 +99,7 @@ const PAGE_META: Record<View, { eyebrow: string; title: string }> = {
   'accounting-properties':   { eyebrow: 'Admin · Accounting',      title: 'Properties' },
   'accounting-ledger':       { eyebrow: 'Admin · Accounting',      title: 'Ledger' },
   merchants:                 { eyebrow: 'Admin · Restaurants',     title: 'Merchants' },
+  'add-merchant':            { eyebrow: 'Admin · Restaurants',     title: 'Add Merchant' },
   orders:                    { eyebrow: 'Admin · Restaurants',     title: 'All Orders' },
   ticketing:                 { eyebrow: 'Admin · Ticketing',       title: 'Events & Tickets' },
   users:                     { eyebrow: 'Admin · Restaurants',     title: 'Users' },
@@ -273,6 +275,7 @@ export default function AdminApp({
         label: 'Restaurants',
         items: [
           canSee('VIEW_MERCHANTS')         && { id: 'merchants' as const,         label: 'Merchants',          icon: Building2 },
+          canSee('VIEW_MERCHANTS')         && { id: 'add-merchant' as const,      label: 'Add Merchant',       icon: UserPlus },
           canSee('VIEW_ORDERS')            && { id: 'orders' as const,            label: 'All Orders',         icon: ShoppingCart },
           canSee('VIEW_REVENUE')           && { id: 'revenue' as const,           label: 'Revenue & Payments', icon: CreditCard },
           canSee('VIEW_CASH_COLLECTIONS')  && { id: 'cash-collections' as const,  label: 'Cash Collections',   icon: Banknote },
@@ -553,7 +556,13 @@ export default function AdminApp({
 
         <div className="admin-page">
           {view === 'overview' && <OverviewPage />}
-          {view === 'merchants' && <MerchantsPage />}
+          {view === 'merchants' && <MerchantsPage onAddMerchant={() => setView('add-merchant')} />}
+          {view === 'add-merchant' && (
+            <AddMerchantPage
+              onBack={() => setView('merchants')}
+              onCreated={() => setView('merchants')}
+            />
+          )}
           {view === 'orders' && <OrdersPage />}
           {/* Ticketing module disabled */}
           {/* {view === 'ticketing' && <TicketingPage />} */}

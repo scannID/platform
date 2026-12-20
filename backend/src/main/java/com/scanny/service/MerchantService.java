@@ -73,7 +73,15 @@ public class MerchantService {
         merchant.setBusinessName(request.businessName());
         merchant.setBusinessType(request.businessType());
         merchant.setBusinessDescription(request.businessDescription());
-        merchant.setBusinessAddress(request.businessAddress());
+        merchant.setBusinessAddress(trimToNull(request.businessAddress()));
+        merchant.setBusinessCity(trimToNull(request.businessCity()));
+        merchant.setOwnerName(trimToNull(request.ownerName()));
+        merchant.setIdType(trimToNull(request.idType()));
+        String nin = trimToNull(request.nationalIdNumber());
+        merchant.setNationalIdNumber(nin != null ? nin.toUpperCase(java.util.Locale.ROOT) : null);
+        String brn = trimToNull(request.businessRegistrationNumber());
+        merchant.setBusinessRegistrationNumber(brn != null ? brn.toUpperCase(java.util.Locale.ROOT) : null);
+        merchant.setKycNotes(trimToNull(request.kycNotes()));
         
         // Set payment destination
         setPaymentDestination(merchant, request.paymentDestination());
@@ -516,5 +524,11 @@ public class MerchantService {
             merchant.setBankSwiftCode(payment.bankSwiftCode());
             merchant.setPaymentAccountName(payment.accountName());
         }
+    }
+
+    private static String trimToNull(String value) {
+        if (value == null) return null;
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
     }
 }

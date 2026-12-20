@@ -286,6 +286,20 @@ function ConfigsContent({ superAdmin, onLock }: { superAdmin: boolean; onLock: (
               <Input value={asString(draft.payments.defaultCurrency)} onChange={(e) => setField('payments', 'defaultCurrency', e.target.value)} aria-label="Default Currency" />
             </div>
             <div style={{ display: 'grid', gap: 6 }}>
+              <Label>Flat Service Fee per Order (UGX)</Label>
+              <Input
+                value={asString(draft.payments.orderServiceFeeUgx ?? 700)}
+                type="number"
+                min={0}
+                step={50}
+                onChange={(e) => setField('payments', 'orderServiceFeeUgx', Math.max(0, Math.round(Number(e.target.value)) || 0))}
+                aria-label="Flat Service Fee per Order (UGX)"
+              />
+              <span style={{ fontSize: 11, color: 'var(--muted-foreground)' }}>
+                Flat platform fee added to every order (not a percentage). Default: 700 UGX.
+              </span>
+            </div>
+            <div style={{ display: 'grid', gap: 6 }}>
               <Label>Min Order Amount (UGX)</Label>
               <Input value={asString(draft.payments.minOrderAmount)} type="number" onChange={(e) => setField('payments', 'minOrderAmount', asNumber(e.target.value))} aria-label="Min Order Amount (UGX)" />
             </div>

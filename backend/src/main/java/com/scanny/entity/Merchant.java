@@ -37,6 +37,25 @@ public class Merchant {
     @Column(name = "business_address", columnDefinition = "TEXT")
     private String businessAddress;
 
+    @Column(name = "business_city", length = 128)
+    private String businessCity;
+
+    // Low-level KYC
+    @Column(name = "owner_name", length = 255)
+    private String ownerName;
+
+    @Column(name = "id_type", length = 32)
+    private String idType;
+
+    @Column(name = "national_id_number", length = 64)
+    private String nationalIdNumber;
+
+    @Column(name = "business_registration_number", length = 64)
+    private String businessRegistrationNumber;
+
+    @Column(name = "kyc_notes", columnDefinition = "TEXT")
+    private String kycNotes;
+
     @Column(name = "business_logo_url", columnDefinition = "TEXT")
     private String businessLogoUrl;
 
@@ -286,6 +305,54 @@ public class Merchant {
 
     public void setBusinessAddress(String businessAddress) {
         this.businessAddress = businessAddress;
+    }
+
+    public String getBusinessCity() {
+        return businessCity;
+    }
+
+    public void setBusinessCity(String businessCity) {
+        this.businessCity = businessCity;
+    }
+
+    public String getOwnerName() {
+        return ownerName;
+    }
+
+    public void setOwnerName(String ownerName) {
+        this.ownerName = ownerName;
+    }
+
+    public String getIdType() {
+        return idType;
+    }
+
+    public void setIdType(String idType) {
+        this.idType = idType;
+    }
+
+    public String getNationalIdNumber() {
+        return nationalIdNumber;
+    }
+
+    public void setNationalIdNumber(String nationalIdNumber) {
+        this.nationalIdNumber = nationalIdNumber;
+    }
+
+    public String getBusinessRegistrationNumber() {
+        return businessRegistrationNumber;
+    }
+
+    public void setBusinessRegistrationNumber(String businessRegistrationNumber) {
+        this.businessRegistrationNumber = businessRegistrationNumber;
+    }
+
+    public String getKycNotes() {
+        return kycNotes;
+    }
+
+    public void setKycNotes(String kycNotes) {
+        this.kycNotes = kycNotes;
     }
 
     public String getBusinessLogoUrl() {
