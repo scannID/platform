@@ -54,6 +54,7 @@ public class InventoryService {
     private final MerchantAccessService merchantAccessService;
     private final OutboxService outboxService;
     private final UnitConversionService unitConversionService;
+    private final com.scanny.repository.IngredientBatchRepository ingredientBatchRepository;
 
     public InventoryService(
             IngredientRepository ingredientRepository,
@@ -63,7 +64,8 @@ public class InventoryService {
             BusinessRepository businessRepository,
             MerchantAccessService merchantAccessService,
             OutboxService outboxService,
-            UnitConversionService unitConversionService
+            UnitConversionService unitConversionService,
+            com.scanny.repository.IngredientBatchRepository ingredientBatchRepository
     ) {
         this.ingredientRepository = ingredientRepository;
         this.recipeLineRepository = recipeLineRepository;
@@ -73,6 +75,7 @@ public class InventoryService {
         this.merchantAccessService = merchantAccessService;
         this.outboxService = outboxService;
         this.unitConversionService = unitConversionService;
+        this.ingredientBatchRepository = ingredientBatchRepository;
     }
 
     @Transactional(readOnly = true)
@@ -236,6 +239,9 @@ public class InventoryService {
         if (delta.compareTo(BigDecimal.ZERO) == 0) {
             throw new ApiException(400, "Adjustment quantity cannot be zero.");
         }
+        if (request.note() == null || request.note().isBlank()) {
+            throw new ApiException(400, "A reason / note is required for stock adjustments.");
+        }
         BigDecimal next = ingredient.getQtyOnHand().add(delta);
         if (next.compareTo(BigDecimal.ZERO) < 0) {
             throw new ApiException(400, "Adjustment would make stock negative.");
@@ -268,6 +274,9 @@ public class InventoryService {
         BigDecimal qty = normalizeQty(request.qty());
         if (qty.compareTo(BigDecimal.ZERO) <= 0) {
             throw new ApiException(400, "Waste quantity must be greater than zero.");
+        }
+        if (request.note() == null || request.note().isBlank()) {
+            throw new ApiException(400, "A reason / note is required when recording waste.");
         }
         if (ingredient.getQtyOnHand().compareTo(qty) < 0) {
             throw new ApiException(400, "Not enough stock to record as waste.");
@@ -542,58 +551,55 @@ public class InventoryService {
             java.time.Instant from, java.time.Instant to) {
         merchantAccessService.requireOwnedBusiness(businessId);
 
-        // Actual consumption from CONSUME movements in the period
         List<StockMovement> consumeMovements = stockMovementRepository
             .findByBusiness_IdAndMovementTypeAndCreatedAtBetween(
                 businessId, StockMovementType.CONSUME, from, to);
 
-        // Receive movements in the period
+        List<StockMovement> reverseMovements = stockMovementRepository
+            .findByBusiness_IdAndMovementTypeAndCreatedAtBetween(
+                businessId, StockMovementType.CONSUME_REVERSE, from, to);
+
         List<StockMovement> receiveMovements = stockMovementRepository
             .findByBusiness_IdAndMovementTypeAndCreatedAtBetween(
                 businessId, StockMovementType.RECEIVE, from, to);
 
-        // Waste movements in the period
         List<StockMovement> wasteMovements = stockMovementRepository
             .findByBusiness_IdAndMovementTypeAndCreatedAtBetween(
                 businessId, StockMovementType.WASTE, from, to);
 
-        // Group by ingredient
-        java.util.Map<String, java.math.BigDecimal> actualConsume = new java.util.HashMap<>();
-        java.util.Map<String, java.math.BigDecimal> received = new java.util.HashMap<>();
-        java.util.Map<String, java.math.BigDecimal> wasted = new java.util.HashMap<>();
+        List<StockMovement> adjustMovements = stockMovementRepository
+            .findByBusiness_IdAndMovementTypeAndCreatedAtBetween(
+                businessId, StockMovementType.ADJUST, from, to);
+
+        java.util.Map<String, BigDecimal> grossConsume = new java.util.HashMap<>();
+        java.util.Map<String, BigDecimal> reversed = new java.util.HashMap<>();
+        java.util.Map<String, BigDecimal> received = new java.util.HashMap<>();
+        java.util.Map<String, BigDecimal> wasted = new java.util.HashMap<>();
+        // Signed sum of ADJUST movements: negative = shortage/shrinkage, positive = surplus
+        java.util.Map<String, BigDecimal> adjustNet = new java.util.HashMap<>();
 
         for (StockMovement m : consumeMovements) {
-            String id = m.getIngredient().getId();
-            actualConsume.merge(id, m.getQtyDelta().abs(), java.math.BigDecimal::add);
+            grossConsume.merge(m.getIngredient().getId(), m.getQtyDelta().abs(), BigDecimal::add);
+        }
+        for (StockMovement m : reverseMovements) {
+            reversed.merge(m.getIngredient().getId(), m.getQtyDelta().abs(), BigDecimal::add);
         }
         for (StockMovement m : receiveMovements) {
-            String id = m.getIngredient().getId();
-            received.merge(id, m.getQtyDelta().abs(), java.math.BigDecimal::add);
+            received.merge(m.getIngredient().getId(), m.getQtyDelta().abs(), BigDecimal::add);
         }
         for (StockMovement m : wasteMovements) {
-            String id = m.getIngredient().getId();
-            wasted.merge(id, m.getQtyDelta().abs(), java.math.BigDecimal::add);
+            wasted.merge(m.getIngredient().getId(), m.getQtyDelta().abs(), BigDecimal::add);
         }
-
-        // Theoretical consumption from recipe × paid-order quantities in the period
-        // Use the recipe lines and join with stock movements tagged with order IDs
-        java.util.Map<String, java.math.BigDecimal> theoretical = new java.util.HashMap<>();
-        for (StockMovement m : consumeMovements) {
-            // theoretical ≈ actual for now; a deeper version would query order lines + recipes directly
-            // This gives a valid baseline — variance will show recording gaps
-            String id = m.getIngredient().getId();
-            theoretical.merge(id, m.getQtyDelta().abs(), java.math.BigDecimal::add);
+        for (StockMovement m : adjustMovements) {
+            adjustNet.merge(m.getIngredient().getId(), m.getQtyDelta(), BigDecimal::add);
         }
-
-        // Recalculate theoretical from recipes × orders (more accurate)
-        List<RecipeLine> allRecipes = recipeLineRepository.findByCatalogItem_BusinessId(businessId);
-        // (requires the recipe-order link — for now we approximate via CONSUME movements)
-        // TODO: join with order_line_items × recipe_lines for fully accurate theoretical
 
         java.util.Set<String> allIds = new java.util.HashSet<>();
-        allIds.addAll(actualConsume.keySet());
+        allIds.addAll(grossConsume.keySet());
+        allIds.addAll(reversed.keySet());
         allIds.addAll(received.keySet());
         allIds.addAll(wasted.keySet());
+        allIds.addAll(adjustNet.keySet());
 
         List<Ingredient> ingredients = ingredientRepository.findAllById(allIds);
         java.util.Map<String, Ingredient> byId = ingredients.stream()
@@ -603,15 +609,26 @@ public class InventoryService {
             .map(id -> {
                 Ingredient ing = byId.get(id);
                 if (ing == null) return null;
-                java.math.BigDecimal actual = actualConsume.getOrDefault(id, java.math.BigDecimal.ZERO);
-                java.math.BigDecimal theor = theoretical.getOrDefault(id, java.math.BigDecimal.ZERO);
-                java.math.BigDecimal variance = actual.subtract(theor);
-                int cost = (int) (variance.abs().doubleValue() * ing.getAvgUnitCost());
+                BigDecimal theor = grossConsume.getOrDefault(id, BigDecimal.ZERO)
+                    .subtract(reversed.getOrDefault(id, BigDecimal.ZERO));
+                if (theor.compareTo(BigDecimal.ZERO) < 0) {
+                    theor = BigDecimal.ZERO;
+                }
+                BigDecimal wasteQty = wasted.getOrDefault(id, BigDecimal.ZERO);
+                BigDecimal adjSigned = adjustNet.getOrDefault(id, BigDecimal.ZERO);
+                // Actual usage = recipe consumption + waste - signed adjustment
+                // (a negative stocktake adjustment means more stock left than expected)
+                BigDecimal actual = theor.add(wasteQty).subtract(adjSigned);
+                if (actual.compareTo(BigDecimal.ZERO) < 0) {
+                    actual = BigDecimal.ZERO;
+                }
+                BigDecimal variance = actual.subtract(theor);
+                int cost = (int) Math.round(variance.abs().doubleValue() * ing.getAvgUnitCost());
                 return new InventoryDtos.VarianceRow(
                     id, ing.getName(), ing.getUnit(),
-                    received.getOrDefault(id, java.math.BigDecimal.ZERO),
+                    received.getOrDefault(id, BigDecimal.ZERO),
                     theor, actual,
-                    wasted.getOrDefault(id, java.math.BigDecimal.ZERO),
+                    wasteQty,
                     variance, cost, ing.getAvgUnitCost()
                 );
             })
@@ -710,6 +727,7 @@ public class InventoryService {
                 ingredient.setQtyOnHand(nextQty);
                 ingredient.setUpdatedAt(Instant.now());
                 ingredientRepository.save(ingredient);
+                deductFromBatchesFefo(ingredient.getId(), consumeQty);
 
                 recordMovement(
                         business,
@@ -993,6 +1011,26 @@ public class InventoryService {
                 "unit", ingredient.getUnit()
         );
         outboxService.enqueueRealtime("orders:" + businessId, "INGREDIENT_LOW_STOCK", businessId, payload);
+    }
+
+    /**
+     * Deduct consumed quantity from active ingredient batches in FEFO order
+     * (soonest-expiring first, then oldest received).
+     */
+    private void deductFromBatchesFefo(String ingredientId, BigDecimal qtyToDeduct) {
+        if (qtyToDeduct == null || qtyToDeduct.compareTo(BigDecimal.ZERO) <= 0) return;
+        List<com.scanny.entity.IngredientBatch> batches =
+                ingredientBatchRepository.findActiveByIngredientFefo(ingredientId);
+        BigDecimal remaining = qtyToDeduct;
+        for (com.scanny.entity.IngredientBatch batch : batches) {
+            if (remaining.compareTo(BigDecimal.ZERO) <= 0) break;
+            BigDecimal available = batch.getQtyRemaining();
+            if (available == null || available.compareTo(BigDecimal.ZERO) <= 0) continue;
+            BigDecimal take = available.min(remaining);
+            batch.setQtyRemaining(available.subtract(take).setScale(4, RoundingMode.HALF_UP));
+            ingredientBatchRepository.save(batch);
+            remaining = remaining.subtract(take);
+        }
     }
 
     private static String normalizeUnit(String unit) {

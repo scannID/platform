@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Plus, RefreshCw, AlertTriangle, Package, PackageCheck } from 'lucide-react'
+import { Plus, RefreshCw, AlertTriangle, Package, PackageCheck, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -134,9 +134,77 @@ export function PurchaseOrdersPage({
   }
 
   const [cancelTarget, setCancelTarget] = useState<PurchaseOrder | null>(null)
+  const [receiveTarget, setReceiveTarget] = useState<PurchaseOrder | null>(null)
+  const [receiveLines, setReceiveLines] = useState<Array<{
+    ingredientId: string
+    ingredientName: string
+    unit: string
+    remaining: number
+    qtyReceived: string
+    unitCost: string
+    batchNumber: string
+    expiryDate: string
+  }>>([])
 
   function handleCancel(po: PurchaseOrder) {
     setCancelTarget(po)
+  }
+
+  function openReceiveSheet(po: PurchaseOrder) {
+    setReceiveTarget(po)
+    setReceiveLines(
+      po.lines.map((l) => {
+        const remaining = Math.max(0, Number(l.qtyOrdered) - Number(l.qtyReceived || 0))
+        return {
+          ingredientId: l.ingredientId,
+          ingredientName: l.ingredientName,
+          unit: l.unit,
+          remaining,
+          qtyReceived: remaining > 0 ? String(remaining) : '0',
+          unitCost: String(l.unitCost ?? 0),
+          batchNumber: '',
+          expiryDate: '',
+        }
+      })
+    )
+  }
+
+  async function handleReceiveSubmit() {
+    if (!receiveTarget) return
+    const validLines = receiveLines
+      .map((l) => ({
+        ingredientId: l.ingredientId,
+        qtyReceived: Number(l.qtyReceived),
+        unitCost: Number(l.unitCost) || 0,
+        batchNumber: l.batchNumber.trim() || undefined,
+        expiryDate: l.expiryDate.trim() || null,
+      }))
+      .filter((l) => l.qtyReceived > 0)
+
+    if (validLines.length === 0) {
+      toast.error('Enter a received quantity greater than 0 for at least one line')
+      return
+    }
+
+    setActionLoading(receiveTarget.id + ':receive')
+    try {
+      const updated = await purchaseOrdersApi.receive(businessId, receiveTarget.id, {
+        lines: validLines,
+      })
+      setOrders((prev) => prev.map((p) => (p.id === updated.id ? updated : p)))
+      if (selected?.id === updated.id) setSelected(updated)
+      setReceiveTarget(null)
+      toast.success(
+        updated.status === 'RECEIVED'
+          ? 'PO fully received — stock and batches updated'
+          : 'Partial delivery recorded — stock and batches updated'
+      )
+      await load()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to receive stock')
+    } finally {
+      setActionLoading(null)
+    }
   }
 
   async function confirmCancel() {
@@ -217,8 +285,8 @@ export function PurchaseOrdersPage({
 
       {/* ── Orders ── */}
       {subTab === 'orders' && (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_380px]">
-          <div className="inv-card overflow-x-auto">
+        <div className={`grid grid-cols-1 gap-4 ${selected ? 'lg:grid-cols-[1fr_380px]' : ''}`}>
+          <div className="inv-card w-full overflow-x-auto">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -268,11 +336,23 @@ export function PurchaseOrdersPage({
           {/* PO detail panel */}
           {selected && (
             <div className="inv-card p-4 space-y-3">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <p className="font-mono text-sm font-medium">{selected.id}</p>
-                <Badge variant="secondary" className={STATUS_BADGE[selected.status] ?? ''}>
-                  {selected.status.replace('_', ' ')}
-                </Badge>
+                <div className="flex items-center gap-1.5">
+                  <Badge variant="secondary" className={STATUS_BADGE[selected.status] ?? ''}>
+                    {selected.status.replace('_', ' ')}
+                  </Badge>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="h-6 w-6"
+                    aria-label="Close PO details"
+                    onClick={() => setSelected(null)}
+                  >
+                    <X className="size-3.5" />
+                  </Button>
+                </div>
               </div>
               {selected.supplierName && <p className="text-sm text-muted-foreground">Supplier: {selected.supplierName}</p>}
               {selected.reference && <p className="text-sm text-muted-foreground">Ref: {selected.reference}</p>}
@@ -291,7 +371,7 @@ export function PurchaseOrdersPage({
 
               <div className="flex gap-2 pt-1 flex-wrap">
                 {(selected.status === 'SENT' || selected.status === 'PARTIALLY_RECEIVED') && (
-                  <Button size="sm" className="h-7" onClick={() => { /* open receive sheet */ }}>
+                  <Button size="sm" className="h-7" onClick={() => openReceiveSheet(selected)}>
                     <PackageCheck className="size-3.5 mr-1" /> Receive stock
                   </Button>
                 )}
@@ -493,6 +573,103 @@ export function PurchaseOrdersPage({
               disabled={actionLoading === 'create'}>Cancel</Button>
             <Button onClick={() => void handleCreate()} disabled={actionLoading === 'create'}>
               {actionLoading === 'create' ? 'Creating…' : 'Create PO'}
+            </Button>
+          </div>
+        </SheetContent>
+      </Sheet>
+
+      {/* Receive PO Sheet */}
+      <Sheet open={receiveTarget !== null} onOpenChange={(open) => { if (!open) setReceiveTarget(null) }}>
+        <SheetContent side="right" className="w-full sm:max-w-lg flex flex-col gap-0 p-0">
+          <SheetHeader className="border-b px-6 py-4">
+            <SheetTitle>Receive stock · {receiveTarget?.id}</SheetTitle>
+          </SheetHeader>
+          <div className="flex-1 overflow-y-auto px-6 py-5 space-y-4">
+            <p className="text-xs text-muted-foreground">
+              Enter actual quantities delivered. Each received line updates stock, recalculates
+              weighted average cost, and logs a batch for expiry tracking.
+            </p>
+            {receiveLines.map((line, i) => (
+              <div key={line.ingredientId} className="rounded-lg border p-3.5 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-medium">{line.ingredientName}</span>
+                  <span className="text-xs text-muted-foreground">
+                    Remaining: {line.remaining} {line.unit}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="space-y-1">
+                    <Label className="text-xs">Qty received ({line.unit})</Label>
+                    <Input
+                      className="h-8"
+                      type="number"
+                      min="0"
+                      step="any"
+                      value={line.qtyReceived}
+                      onChange={(e) =>
+                        setReceiveLines((prev) =>
+                          prev.map((l, j) => (j === i ? { ...l, qtyReceived: e.target.value } : l))
+                        )
+                      }
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs">Unit cost (UGX)</Label>
+                    <Input
+                      className="h-8"
+                      type="number"
+                      min="0"
+                      value={line.unitCost}
+                      onChange={(e) =>
+                        setReceiveLines((prev) =>
+                          prev.map((l, j) => (j === i ? { ...l, unitCost: e.target.value } : l))
+                        )
+                      }
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs">Batch # (optional)</Label>
+                    <Input
+                      className="h-8"
+                      placeholder="e.g. B-2026-12"
+                      value={line.batchNumber}
+                      onChange={(e) =>
+                        setReceiveLines((prev) =>
+                          prev.map((l, j) => (j === i ? { ...l, batchNumber: e.target.value } : l))
+                        )
+                      }
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs">Expiry date (optional)</Label>
+                    <Input
+                      className="h-8"
+                      type="date"
+                      value={line.expiryDate}
+                      onChange={(e) =>
+                        setReceiveLines((prev) =>
+                          prev.map((l, j) => (j === i ? { ...l, expiryDate: e.target.value } : l))
+                        )
+                      }
+                    />
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="border-t px-6 py-4 flex justify-end gap-2">
+            <Button
+              variant="outline"
+              onClick={() => setReceiveTarget(null)}
+              disabled={actionLoading === receiveTarget?.id + ':receive'}
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={() => void handleReceiveSubmit()}
+              disabled={actionLoading === receiveTarget?.id + ':receive'}
+            >
+              {actionLoading === receiveTarget?.id + ':receive' ? 'Receiving…' : 'Confirm receipt'}
             </Button>
           </div>
         </SheetContent>

@@ -14,6 +14,15 @@ public interface IngredientBatchRepository extends JpaRepository<IngredientBatch
     /** All batches for an ingredient ordered FIFO (oldest first for FIFO consumption). */
     List<IngredientBatch> findByIngredient_IdOrderByReceivedAtAsc(String ingredientId);
 
+    /** Active batches for an ingredient ordered FEFO (soonest-expiring first, then oldest received). */
+    @Query("""
+        SELECT b FROM IngredientBatch b
+        WHERE b.ingredient.id = :ingredientId
+          AND b.qtyRemaining > 0
+        ORDER BY b.expiryDate ASC NULLS LAST, b.receivedAt ASC
+        """)
+    List<IngredientBatch> findActiveByIngredientFefo(@Param("ingredientId") String ingredientId);
+
     /** Batches with remaining stock > 0 for a business, for expiry dashboard. */
     @Query("""
         SELECT b FROM IngredientBatch b

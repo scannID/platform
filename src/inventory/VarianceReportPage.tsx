@@ -95,7 +95,7 @@ export function VarianceReportPage({ businessId }: { businessId: string }) {
 
       {rows !== null && rows.length > 0 && (
         <>
-          <div className="metric-grid overview-metric-grid" aria-label="Variance summary">
+          <div className="metric-grid" aria-label="Variance summary">
             <div>
               <span>INGREDIENTS</span>
               <strong>{rows.length}</strong>

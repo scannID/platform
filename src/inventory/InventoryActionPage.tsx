@@ -187,15 +187,23 @@ export function InventoryActionPage({
           `Transferred ${result.qty} ${selected.unit} → ${result.toBranchLabel} (${result.transferGroupId})`,
         )
       } else if (mode === 'adjust') {
+        if (!note.trim()) {
+          toast.error('Enter a reason for this stock adjustment')
+          return
+        }
         await inventoryApi.adjust(businessId, selected.id, {
           qtyDelta: amount,
-          note: note.trim() || undefined,
+          note: note.trim(),
         })
         toast.success('Stock adjusted')
       } else {
+        if (!note.trim()) {
+          toast.error('Enter a reason for recording waste')
+          return
+        }
         await inventoryApi.waste(businessId, selected.id, {
           qty: Math.abs(amount),
-          note: note.trim() || undefined,
+          note: note.trim(),
         })
         toast.success('Waste recorded')
       }
