@@ -78,7 +78,14 @@ public class PurchaseOrderService {
         po.setId("PO-" + UUID.randomUUID().toString().replace("-","").substring(0, 12).toUpperCase(Locale.ROOT));
         po.setBusiness(business);
         po.setStatus("DRAFT");
-        po.setReference(blankToEmpty(req.reference()));
+        String ref = blankToEmpty(req.reference());
+        if (ref.isEmpty()) {
+            String datePart = java.time.LocalDate.now(java.time.ZoneOffset.UTC)
+                .format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE);
+            String randPart = UUID.randomUUID().toString().replace("-", "").substring(0, 4).toUpperCase(Locale.ROOT);
+            ref = "INV-" + datePart + "-" + randPart;
+        }
+        po.setReference(ref);
         po.setNotes(blankToEmpty(req.notes()));
         po.setCreatedAt(Instant.now());
 
@@ -150,6 +157,14 @@ public class PurchaseOrderService {
                     if (toReceive.compareTo(BigDecimal.ZERO) <= 0) return;
 
                     int unitCost = lr.unitCost() != null ? lr.unitCost() : line.getUnitCost();
+                    if (unitCost <= 0) {
+                        throw new ApiException(400, "Unit cost for \"" + line.getIngredient().getName()
+                                + "\" must be greater than 0 when receiving stock.");
+                    }
+                    if (unitCost <= 0) {
+                        throw new ApiException(400, "Unit cost for \"" + line.getIngredient().getName()
+                                + "\" must be greater than 0 when receiving stock.");
+                    }
 
                     // Update inventory (weighted avg cost, RECEIVE movement)
                     inventoryService.receiveStockInternal(

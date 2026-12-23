@@ -20,8 +20,12 @@ public class RecipeLine {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "catalog_item_id", nullable = false)
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "recipe_id")
+    private Recipe recipe;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "catalog_item_id")
     private CatalogItem catalogItem;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
@@ -58,6 +62,9 @@ public class RecipeLine {
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
+
+    public Recipe getRecipe() { return recipe; }
+    public void setRecipe(Recipe recipe) { this.recipe = recipe; }
 
     public CatalogItem getCatalogItem() { return catalogItem; }
     public void setCatalogItem(CatalogItem catalogItem) { this.catalogItem = catalogItem; }

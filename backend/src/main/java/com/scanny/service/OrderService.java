@@ -378,6 +378,7 @@ public class OrderService {
                 syncLodgingRoomStatus(lines, itemsById, true);
             }
             inventoryService.consumeForPaidOrder(saved);
+            saved = orderRepository.save(saved);
             outboxService.enqueueReceipt(saved.getId());
             // Freeze ledger row for the cash payment
             try {
@@ -528,6 +529,14 @@ public class OrderService {
 
         Order savedOrder = orderRepository.save(order);
 
+        // ── Compute COGS & consume inventory BEFORE freezing the ledger row ───
+        // FinancialLedgerEntry is write-once (REQUIRES_NEW), so savedOrder.cogsTotal
+        // must be calculated and saved first for COGS & gross profit to match sales.
+        if (paymentStatus == PaymentStatus.Paid && oldStatus != PaymentStatus.Paid) {
+            inventoryService.consumeForPaidOrder(savedOrder);
+            savedOrder = orderRepository.save(savedOrder);
+        }
+
         // ── Immutable ledger writes (REQUIRES_NEW — own transaction) ──────────
         // Wrapped in try/catch so a ledger failure never rolls back the payment.
         try {
@@ -586,7 +595,6 @@ public class OrderService {
         }
 
         if (paymentStatus == PaymentStatus.Paid && oldStatus != PaymentStatus.Paid) {
-            inventoryService.consumeForPaidOrder(savedOrder);
             tableService.markAllSplitsPaidForOrder(savedOrder.getId());
             outboxService.enqueueReceipt(savedOrder.getId());
             // Paid lodging → OCCUPIED for the paid stay window (check-in…check-out).

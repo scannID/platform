@@ -48,7 +48,10 @@ function ReceiptCard({
         <div className="cm-receipt-card-meta">
           <span>{receipt.orderId}</span>
           <span>
-            {receipt.items.length} item{receipt.items.length === 1 ? '' : 's'} · {receipt.paymentProvider}
+            {receipt.items.length} item{receipt.items.length === 1 ? '' : 's'} ·{' '}
+            {receipt.splitPayers && receipt.splitPayers.length > 1
+              ? `Split (${receipt.splitPayers.length}) · ${receipt.paymentProvider}`
+              : receipt.paymentProvider}
           </span>
         </div>
       </button>
@@ -137,13 +140,15 @@ function ReceiptDetail({
             <strong>{receipt.customerName}</strong>
           </div>
           <div>
-            <span>Phone</span>
+            <span>{receipt.splitPayers && receipt.splitPayers.length > 1 ? 'Primary phone' : 'Phone'}</span>
             <strong>{receipt.customerPhone}</strong>
           </div>
           <div>
             <span>Payment</span>
             <strong>
-              {receipt.paymentMethod} · {receipt.paymentProvider}
+              {receipt.splitPayers && receipt.splitPayers.length > 1
+                ? `Split Bill (${receipt.splitPayers.length} MoMo numbers) · ${receipt.paymentProvider}`
+                : `${receipt.paymentMethod} · ${receipt.paymentProvider}`}
             </strong>
           </div>
           {receipt.paymentReference ? (
@@ -153,6 +158,23 @@ function ReceiptDetail({
             </div>
           ) : null}
         </div>
+
+        {receipt.splitPayers && receipt.splitPayers.length > 0 ? (
+          <div className="cm-receipt-items">
+            <div className="cm-receipt-items-head">
+              <span>Split payers (MoMo)</span>
+              <span>Number</span>
+              <span>Paid</span>
+            </div>
+            {receipt.splitPayers.map((payer, index) => (
+              <div className="cm-receipt-item-row" key={`${payer.phone}-${index}`}>
+                <span>{payer.name || `Guest ${index + 1}`}</span>
+                <span>{payer.phone}</span>
+                <strong>{currency(payer.amount)}</strong>
+              </div>
+            ))}
+          </div>
+        ) : null}
 
         <div className="cm-receipt-items">
           <div className="cm-receipt-items-head">

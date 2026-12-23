@@ -6,6 +6,7 @@ import com.scanny.entity.CatalogItem;
 import com.scanny.entity.Ingredient;
 import com.scanny.entity.Order;
 import com.scanny.entity.OrderLineItem;
+import com.scanny.entity.Recipe;
 import com.scanny.entity.RecipeLine;
 import com.scanny.entity.StockMovement;
 import com.scanny.exception.ApiException;
@@ -15,6 +16,7 @@ import com.scanny.repository.BusinessRepository;
 import com.scanny.repository.CatalogItemRepository;
 import com.scanny.repository.IngredientRepository;
 import com.scanny.repository.RecipeLineRepository;
+import com.scanny.repository.RecipeRepository;
 import com.scanny.repository.StockMovementRepository;
 import com.scanny.security.MerchantAccessService;
 import java.math.BigDecimal;
@@ -47,6 +49,7 @@ public class InventoryService {
     );
 
     private final IngredientRepository ingredientRepository;
+    private final RecipeRepository recipeRepository;
     private final RecipeLineRepository recipeLineRepository;
     private final StockMovementRepository stockMovementRepository;
     private final CatalogItemRepository catalogItemRepository;
@@ -58,6 +61,7 @@ public class InventoryService {
 
     public InventoryService(
             IngredientRepository ingredientRepository,
+            RecipeRepository recipeRepository,
             RecipeLineRepository recipeLineRepository,
             StockMovementRepository stockMovementRepository,
             CatalogItemRepository catalogItemRepository,
@@ -68,6 +72,7 @@ public class InventoryService {
             com.scanny.repository.IngredientBatchRepository ingredientBatchRepository
     ) {
         this.ingredientRepository = ingredientRepository;
+        this.recipeRepository = recipeRepository;
         this.recipeLineRepository = recipeLineRepository;
         this.stockMovementRepository = stockMovementRepository;
         this.catalogItemRepository = catalogItemRepository;
@@ -137,6 +142,7 @@ public class InventoryService {
                     "Opening stock",
                     "merchant"
             );
+            recordBatch(business, saved, saved.getQtyOnHand(), saved.getAvgUnitCost(), "", "Opening stock", saved.getCreatedAt());
         }
         return InventoryDtos.IngredientResponse.from(saved);
     }
@@ -156,13 +162,33 @@ public class InventoryService {
             }
             ingredient.setName(name);
         }
+        List<RecipeLine> activeRecipeLines = null;
         if (request.unit() != null && !request.unit().isBlank()) {
-            ingredient.setUnit(normalizeUnit(request.unit()));
+            String nextUnit = normalizeUnit(request.unit());
+            if (!nextUnit.equalsIgnoreCase(ingredient.getUnit())) {
+                activeRecipeLines = recipeLineRepository.findActiveByIngredientId(ingredientId);
+                for (RecipeLine line : activeRecipeLines) {
+                    String lineUnit = line.effectiveUnit();
+                    if (lineUnit != null && !lineUnit.isBlank()) {
+                        unitConversionService.validateCompatible(lineUnit, nextUnit, businessId);
+                    }
+                }
+            }
+            ingredient.setUnit(nextUnit);
         }
         if (request.category() != null) {
             ingredient.setCategory(blankToEmpty(request.category()));
         }
         if (request.avgUnitCost() != null) {
+            if (request.avgUnitCost() <= 0) {
+                if (activeRecipeLines == null) {
+                    activeRecipeLines = recipeLineRepository.findActiveByIngredientId(ingredientId);
+                }
+                if (!activeRecipeLines.isEmpty()) {
+                    throw new ApiException(400, "Cannot set unit cost to 0 while \"" + ingredient.getName()
+                            + "\" is used in " + activeRecipeLines.size() + " active recipe line(s).");
+                }
+            }
             ingredient.setAvgUnitCost(request.avgUnitCost());
         }
         if (request.lowStockThreshold() != null) {
@@ -200,17 +226,15 @@ public class InventoryService {
         int oldCost = ingredient.getAvgUnitCost();
         BigDecimal newQty = oldQty.add(qty);
 
-        // Weighted average unit cost
-        BigDecimal oldValue = oldQty.multiply(BigDecimal.valueOf(oldCost));
-        BigDecimal addValue = qty.multiply(BigDecimal.valueOf(unitCost));
-        int newAvg = newQty.compareTo(BigDecimal.ZERO) <= 0
-                ? unitCost
-                : oldValue.add(addValue).divide(newQty, 0, RoundingMode.HALF_UP).intValue();
+        // Weighted average unit cost (clamp negative stock to 0 so prior deficit doesn't distort avg cost)
+        int newAvg = computeWeightedAvgCost(oldQty, oldCost, qty, unitCost);
 
         ingredient.setQtyOnHand(newQty);
         ingredient.setAvgUnitCost(newAvg);
-        ingredient.setUpdatedAt(Instant.now());
+        Instant now = Instant.now();
+        ingredient.setUpdatedAt(now);
         ingredientRepository.save(ingredient);
+        recordBatch(ingredient.getBusiness(), ingredient, qty, unitCost, "", blankToEmpty(request.note()), now);
 
         recordMovement(
                 ingredient.getBusiness(),
@@ -247,8 +271,14 @@ public class InventoryService {
             throw new ApiException(400, "Adjustment would make stock negative.");
         }
         ingredient.setQtyOnHand(next);
-        ingredient.setUpdatedAt(Instant.now());
+        Instant now = Instant.now();
+        ingredient.setUpdatedAt(now);
         ingredientRepository.save(ingredient);
+        if (delta.compareTo(BigDecimal.ZERO) < 0) {
+            deductFromBatchesFefo(ingredient.getId(), delta.abs());
+        } else {
+            recordBatch(ingredient.getBusiness(), ingredient, delta, ingredient.getAvgUnitCost(), "", "Stock adjustment: " + blankToEmpty(request.note()), now);
+        }
 
         recordMovement(
                 ingredient.getBusiness(),
@@ -262,6 +292,92 @@ public class InventoryService {
         );
         maybeAlertLowStock(ingredient);
         return InventoryDtos.IngredientResponse.from(ingredient);
+    }
+
+    @Transactional
+    public InventoryDtos.StocktakeResponse submitStocktake(
+            String businessId,
+            InventoryDtos.StocktakeRequest request
+    ) {
+        merchantAccessService.requireOwnedBusiness(businessId);
+        if (request.lines() == null || request.lines().isEmpty()) {
+            throw new ApiException(400, "Enter at least one counted ingredient for stocktake.");
+        }
+
+        String rawNote = blankToEmpty(request.note());
+        String movementNote = rawNote.isEmpty() ? "Physical stocktake" : "Stocktake: " + rawNote;
+        Instant now = Instant.now();
+
+        Set<String> seen = new java.util.HashSet<>();
+        List<InventoryDtos.StocktakeLineResult> results = new ArrayList<>();
+        int adjustedCount = 0;
+        int unchangedCount = 0;
+        int totalVarianceCost = 0;
+
+        for (InventoryDtos.StocktakeLineRequest line : request.lines()) {
+            if (!seen.add(line.ingredientId())) {
+                throw new ApiException(400, "Duplicate ingredient in stocktake.");
+            }
+            Ingredient ingredient = requireIngredient(businessId, line.ingredientId());
+            BigDecimal expected = ingredient.getQtyOnHand().setScale(4, RoundingMode.HALF_UP);
+            BigDecimal counted = normalizeQty(line.countedQty());
+            if (counted.compareTo(BigDecimal.ZERO) < 0) {
+                throw new ApiException(400, "Counted quantity cannot be negative for \"" + ingredient.getName() + "\".");
+            }
+            BigDecimal delta = counted.subtract(expected).setScale(4, RoundingMode.HALF_UP);
+            int varianceCost = delta.abs()
+                    .multiply(BigDecimal.valueOf(ingredient.getAvgUnitCost()))
+                    .setScale(0, RoundingMode.HALF_UP)
+                    .intValue();
+
+            if (delta.compareTo(BigDecimal.ZERO) == 0) {
+                unchangedCount++;
+            } else {
+                ingredient.setQtyOnHand(counted);
+                ingredient.setUpdatedAt(now);
+                ingredientRepository.save(ingredient);
+
+                if (delta.compareTo(BigDecimal.ZERO) < 0) {
+                    deductFromBatchesFefo(ingredient.getId(), delta.abs());
+                } else {
+                    recordBatch(
+                            ingredient.getBusiness(),
+                            ingredient,
+                            delta,
+                            ingredient.getAvgUnitCost(),
+                            "",
+                            movementNote,
+                            now
+                    );
+                }
+
+                recordMovement(
+                        ingredient.getBusiness(),
+                        ingredient,
+                        StockMovementType.ADJUST,
+                        delta,
+                        ingredient.getAvgUnitCost(),
+                        null,
+                        movementNote,
+                        "merchant"
+                );
+                maybeAlertLowStock(ingredient);
+                adjustedCount++;
+                totalVarianceCost += varianceCost;
+            }
+
+            results.add(new InventoryDtos.StocktakeLineResult(
+                    ingredient.getId(),
+                    ingredient.getName(),
+                    ingredient.getUnit(),
+                    expected,
+                    counted,
+                    delta,
+                    varianceCost
+            ));
+        }
+
+        return new InventoryDtos.StocktakeResponse(adjustedCount, unchangedCount, totalVarianceCost, results);
     }
 
     @Transactional
@@ -284,6 +400,7 @@ public class InventoryService {
         ingredient.setQtyOnHand(ingredient.getQtyOnHand().subtract(qty));
         ingredient.setUpdatedAt(Instant.now());
         ingredientRepository.save(ingredient);
+        deductFromBatchesFefo(ingredient.getId(), qty);
 
         recordMovement(
                 ingredient.getBusiness(),
@@ -358,27 +475,24 @@ public class InventoryService {
                 ? "Transfer from " + fromLabel
                 : "Transfer from " + fromLabel + " · " + note;
 
+        Instant now = Instant.now();
+
         // Source: decrease
         source.setQtyOnHand(source.getQtyOnHand().subtract(qty));
-        source.setUpdatedAt(Instant.now());
+        source.setUpdatedAt(now);
         ingredientRepository.save(source);
+        deductFromBatchesFefo(source.getId(), qty);
 
         // Dest: increase with weighted average cost (same as receive)
         BigDecimal destOldQty = dest.getQtyOnHand();
         int destOldCost = dest.getAvgUnitCost();
         BigDecimal destNewQty = destOldQty.add(qty);
-        int destNewAvg = destNewQty.compareTo(BigDecimal.ZERO) <= 0
-                ? unitCost
-                : destOldQty.multiply(BigDecimal.valueOf(destOldCost))
-                        .add(qty.multiply(BigDecimal.valueOf(unitCost)))
-                        .divide(destNewQty, 0, RoundingMode.HALF_UP)
-                        .intValue();
+        int destNewAvg = computeWeightedAvgCost(destOldQty, destOldCost, qty, unitCost);
         dest.setQtyOnHand(destNewQty);
         dest.setAvgUnitCost(destNewAvg);
-        dest.setUpdatedAt(Instant.now());
+        dest.setUpdatedAt(now);
         ingredientRepository.save(dest);
-
-        Instant now = Instant.now();
+        recordBatch(toBusiness, dest, qty, unitCost, transferGroupId, inNote, now);
         recordTransferMovement(
                 fromBusiness,
                 source,
@@ -419,6 +533,391 @@ public class InventoryService {
         );
     }
 
+    // ── Standalone Recipe Library CRUD ────────────────────────────────────────
+
+    @Transactional(readOnly = true)
+    public List<InventoryDtos.StandaloneRecipeResponse> listRecipes(String businessId, boolean includeInactive) {
+        merchantAccessService.requireOwnedBusiness(businessId);
+        List<Recipe> recipes = includeInactive
+                ? recipeRepository.findByBusiness_IdOrderByNameAsc(businessId)
+                : recipeRepository.findByBusiness_IdAndActiveTrueOrderByNameAsc(businessId);
+        if (recipes.isEmpty()) {
+            return List.of();
+        }
+        List<String> recipeIds = recipes.stream().map(Recipe::getId).toList();
+        Map<String, List<RecipeLine>> linesByRecipe = recipeLineRepository.findActiveByRecipeIdIn(recipeIds)
+                .stream()
+                .collect(Collectors.groupingBy(l -> l.getRecipe().getId()));
+        return recipes.stream()
+                .map(r -> {
+                    List<InventoryDtos.RecipeLineResponse> lineResponses = linesByRecipe
+                            .getOrDefault(r.getId(), List.of())
+                            .stream()
+                            .map(line -> toLineResponse(line, businessId))
+                            .toList();
+                    return toStandaloneRecipeResponse(r, lineResponses);
+                })
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public InventoryDtos.StandaloneRecipeResponse getStandaloneRecipe(String businessId, String recipeId) {
+        merchantAccessService.requireOwnedBusiness(businessId);
+        Recipe recipe = requireRecipe(businessId, recipeId);
+        List<InventoryDtos.RecipeLineResponse> lines = recipeLineRepository
+                .findActiveByRecipeId(recipeId)
+                .stream()
+                .map(line -> toLineResponse(line, businessId))
+                .toList();
+        return toStandaloneRecipeResponse(recipe, lines);
+    }
+
+    @Transactional
+    public InventoryDtos.StandaloneRecipeResponse createRecipe(
+            String businessId,
+            InventoryDtos.CreateRecipeRequest request
+    ) {
+        Business business = merchantAccessService.requireOwnedBusiness(businessId);
+        String name = request.name() == null ? "" : request.name().trim();
+        if (name.isBlank()) {
+            throw new ApiException(400, "Recipe name is required.");
+        }
+        if (request.lines() == null || request.lines().isEmpty()) {
+            throw new ApiException(400, "A recipe must include at least one ingredient.");
+        }
+
+        String outputIngredientId = (request.outputIngredientId() != null && !request.outputIngredientId().isBlank())
+                ? request.outputIngredientId().trim()
+                : null;
+        if (outputIngredientId != null) {
+            requireIngredient(businessId, outputIngredientId);
+            boolean selfRef = request.lines().stream().anyMatch(l -> outputIngredientId.equals(l.ingredientId()));
+            if (selfRef) {
+                throw new ApiException(400, "A prep recipe cannot use its own output ingredient as an input.");
+            }
+        }
+
+        Instant now = Instant.now();
+        Recipe recipe = new Recipe();
+        recipe.setId("rcp-" + UUID.randomUUID().toString().substring(0, 8));
+        recipe.setBusiness(business);
+        recipe.setName(name);
+        recipe.setDescription(request.description() != null ? request.description().trim() : "");
+        recipe.setYieldPortions(request.yieldPortions() != null ? request.yieldPortions() : BigDecimal.ONE);
+        recipe.setOutputIngredientId(outputIngredientId);
+        recipe.setActive(true);
+        recipe.setCreatedAt(now);
+        recipe.setUpdatedAt(now);
+        recipe = recipeRepository.save(recipe);
+
+        List<RecipeLine> savedLines = saveRecipeLinesForRecipe(businessId, recipe, request.lines(), 1, now);
+        List<InventoryDtos.RecipeLineResponse> lineResponses = savedLines.stream()
+                .map(line -> toLineResponse(line, businessId))
+                .toList();
+        return toStandaloneRecipeResponse(recipe, lineResponses);
+    }
+
+    @Transactional
+    public InventoryDtos.StandaloneRecipeResponse updateRecipe(
+            String businessId,
+            String recipeId,
+            InventoryDtos.UpdateRecipeRequest request
+    ) {
+        merchantAccessService.requireOwnedBusiness(businessId);
+        Recipe recipe = requireRecipe(businessId, recipeId);
+        Instant now = Instant.now();
+
+        if (request.name() != null) {
+            String name = request.name().trim();
+            if (name.isBlank()) {
+                throw new ApiException(400, "Recipe name cannot be blank.");
+            }
+            recipe.setName(name);
+        }
+        if (request.description() != null) {
+            recipe.setDescription(request.description().trim());
+        }
+        if (request.yieldPortions() != null) {
+            recipe.setYieldPortions(request.yieldPortions());
+        }
+        if (request.outputIngredientId() != null) {
+            String nextOutputId = request.outputIngredientId().isBlank() ? null : request.outputIngredientId().trim();
+            if (nextOutputId != null) {
+                requireIngredient(businessId, nextOutputId);
+            }
+            recipe.setOutputIngredientId(nextOutputId);
+        }
+        if (request.active() != null) {
+            if (!request.active()) {
+                long linked = catalogItemRepository.countByBusiness_IdAndRecipeId(businessId, recipeId);
+                if (linked > 0) {
+                    throw new ApiException(409, "Cannot archive recipe while " + linked + " menu item(s) still link to it.");
+                }
+            }
+            recipe.setActive(request.active());
+        }
+        recipe.setUpdatedAt(now);
+        recipe = recipeRepository.save(recipe);
+
+        List<RecipeLine> activeLines;
+        String currentOutputId = recipe.getOutputIngredientId();
+        if (request.lines() != null) {
+            if (request.lines().isEmpty()) {
+                throw new ApiException(400, "A recipe must include at least one ingredient.");
+            }
+            if (currentOutputId != null
+                    && request.lines().stream().anyMatch(l -> currentOutputId.equals(l.ingredientId()))) {
+                throw new ApiException(400, "A prep recipe cannot use its own output ingredient as an input.");
+            }
+            recipeLineRepository.expireActiveLinesForRecipe(recipeId, now);
+            recipeLineRepository.flush();
+            int nextVersion = recipeLineRepository.maxVersionForRecipe(recipeId) + 1;
+            activeLines = saveRecipeLinesForRecipe(businessId, recipe, request.lines(), nextVersion, now);
+        } else {
+            activeLines = recipeLineRepository.findActiveByRecipeId(recipeId);
+            if (currentOutputId != null
+                    && activeLines.stream().anyMatch(l -> currentOutputId.equals(l.getIngredient().getId()))) {
+                throw new ApiException(400, "A prep recipe cannot use its own output ingredient as an input.");
+            }
+        }
+
+        List<InventoryDtos.RecipeLineResponse> lineResponses = activeLines.stream()
+                .map(line -> toLineResponse(line, businessId))
+                .toList();
+        return toStandaloneRecipeResponse(recipe, lineResponses);
+    }
+
+    @Transactional
+    public void deleteRecipe(String businessId, String recipeId) {
+        merchantAccessService.requireOwnedBusiness(businessId);
+        Recipe recipe = requireRecipe(businessId, recipeId);
+        long linked = catalogItemRepository.countByBusiness_IdAndRecipeId(businessId, recipeId);
+        if (linked > 0) {
+            throw new ApiException(409, "Cannot delete recipe while " + linked + " menu item(s) still link to it. Update or delete those items first.");
+        }
+        recipe.setActive(false);
+        recipe.setUpdatedAt(Instant.now());
+        recipeRepository.save(recipe);
+    }
+
+    public void deleteIngredient(String businessId, String ingredientId) {
+        merchantAccessService.requireOwnedBusiness(businessId);
+        Ingredient ingredient = requireIngredient(businessId, ingredientId);
+        long usedInRecipes = recipeLineRepository.countActiveRecipeLinesByIngredientId(ingredientId);
+        if (usedInRecipes > 0) {
+            throw new ApiException(409, "Cannot delete ingredient while it is used in " + usedInRecipes + " active recipe line(s). Remove it from recipes first.");
+        }
+        ingredient.setActive(false);
+        ingredient.setUpdatedAt(Instant.now());
+        ingredientRepository.save(ingredient);
+    }
+
+    private List<RecipeLine> saveRecipeLinesForRecipe(
+            String businessId,
+            Recipe recipe,
+            List<InventoryDtos.RecipeLineRequest> requests,
+            int version,
+            Instant now
+    ) {
+        List<RecipeLine> saved = new ArrayList<>();
+        Map<String, Boolean> seen = new HashMap<>();
+        for (InventoryDtos.RecipeLineRequest lineReq : requests) {
+            if (seen.putIfAbsent(lineReq.ingredientId(), true) != null) {
+                throw new ApiException(400, "Duplicate ingredient in recipe.");
+            }
+            Ingredient ingredient = requireIngredient(businessId, lineReq.ingredientId());
+            if (ingredient.getAvgUnitCost() <= 0) {
+                throw new ApiException(400, "Ingredient \"" + ingredient.getName() + "\" has no unit cost. "
+                        + "Record a purchase or set its unit cost before adding it to a recipe, so COGS is accurate.");
+            }
+            String lineUnit = lineReq.lineUnit() != null ? lineReq.lineUnit().trim() : "";
+            if (!lineUnit.isBlank()) {
+                normalizeUnit(lineUnit);
+            }
+            String stockUnit = ingredient.getUnit();
+            if (!lineUnit.isBlank()
+                    && !lineUnit.equalsIgnoreCase(stockUnit)
+                    && lineReq.lineUnitsPerStockUnit() != null) {
+                unitConversionService.upsertBusinessPair(
+                        businessId, stockUnit, lineUnit, lineReq.lineUnitsPerStockUnit());
+            }
+            if (!lineUnit.isBlank()) {
+                unitConversionService.validateCompatible(lineUnit, stockUnit, businessId);
+            }
+            RecipeLine line = new RecipeLine();
+            line.setRecipe(recipe);
+            line.setCatalogItem(null);
+            line.setIngredient(ingredient);
+            line.setQtyPerSale(normalizeQty(lineReq.qtyPerSale()));
+            line.setLineUnit(lineUnit);
+            line.setEffectiveFrom(now);
+            line.setEffectiveTo(null);
+            line.setRecipeVersion(version);
+            if (line.getQtyPerSale().compareTo(BigDecimal.ZERO) <= 0) {
+                throw new ApiException(400, "Recipe quantity must be greater than zero.");
+            }
+            saved.add(recipeLineRepository.save(line));
+        }
+        return saved;
+    }
+
+    private Recipe requireRecipe(String businessId, String recipeId) {
+        return recipeRepository.findByIdAndBusiness_Id(recipeId, businessId)
+                .orElseThrow(() -> new ApiException(404, "Recipe was not found."));
+    }
+
+    private InventoryDtos.StandaloneRecipeResponse toStandaloneRecipeResponse(
+            Recipe recipe,
+            List<InventoryDtos.RecipeLineResponse> lines
+    ) {
+        int estimatedTotal = lines.stream().mapToInt(InventoryDtos.RecipeLineResponse::estimatedCost).sum();
+        BigDecimal yield = recipe.getYieldPortions();
+        int costPerPortion = yield.compareTo(BigDecimal.ONE) == 0
+                ? estimatedTotal
+                : BigDecimal.valueOf(estimatedTotal)
+                        .divide(yield, 0, RoundingMode.HALF_UP)
+                        .intValue();
+        long linkedCount = catalogItemRepository.countByBusiness_IdAndRecipeId(
+                recipe.getBusiness().getId(), recipe.getId());
+        String outId = recipe.getOutputIngredientId();
+        Ingredient outIng = (outId != null && !outId.isBlank())
+                ? ingredientRepository.findById(outId).orElse(null)
+                : null;
+        return new InventoryDtos.StandaloneRecipeResponse(
+                recipe.getId(),
+                recipe.getName(),
+                recipe.getDescription(),
+                yield,
+                outIng != null ? outIng.getId() : null,
+                outIng != null ? outIng.getName() : null,
+                outIng != null ? outIng.getUnit() : null,
+                recipe.isActive(),
+                estimatedTotal,
+                costPerPortion,
+                linkedCount,
+                recipe.getCreatedAt(),
+                recipe.getUpdatedAt(),
+                lines
+        );
+    }
+
+    @Transactional
+    public InventoryDtos.ProducePrepBatchResponse producePrepBatch(
+            String businessId,
+            String recipeId,
+            InventoryDtos.ProducePrepBatchRequest request
+    ) {
+        merchantAccessService.requireOwnedBusiness(businessId);
+        Recipe recipe = requireRecipe(businessId, recipeId);
+        if (!recipe.isActive()) {
+            throw new ApiException(400, "Cannot produce a batch from an archived recipe.");
+        }
+        if (recipe.getOutputIngredientId() == null || recipe.getOutputIngredientId().isBlank()) {
+            throw new ApiException(400, "This recipe is not linked to a prep output ingredient.");
+        }
+        BigDecimal batches = request.batches() == null ? BigDecimal.ZERO : request.batches().setScale(2, RoundingMode.HALF_UP);
+        if (batches.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new ApiException(400, "Batch count must be greater than zero.");
+        }
+        List<RecipeLine> activeLines = recipeLineRepository.findActiveByRecipeId(recipeId);
+        if (activeLines.isEmpty()) {
+            throw new ApiException(400, "Prep recipe has no ingredient lines.");
+        }
+
+        Ingredient outputIngredient = requireIngredient(businessId, recipe.getOutputIngredientId());
+        Business business = recipe.getBusiness();
+        Instant now = Instant.now();
+        String batchLabel = batches.stripTrailingZeros().toPlainString();
+        String extraNote = blankToEmpty(request.note());
+        String movementNote = "Prep batch: " + recipe.getName() + " × " + batchLabel
+                + (extraNote.isEmpty() ? "" : " · " + extraNote);
+
+        int totalCost = 0;
+        for (RecipeLine line : activeLines) {
+            Ingredient raw = line.getIngredient();
+            BigDecimal rawLineQty = line.getQtyPerSale().multiply(batches).setScale(4, RoundingMode.HALF_UP);
+            BigDecimal consumeQty = unitConversionService.toIngredientUnit(
+                    rawLineQty, line.effectiveUnit(), raw.getUnit(), businessId);
+            int rawUnitCost = raw.getAvgUnitCost();
+            int lineCost = consumeQty.multiply(BigDecimal.valueOf(rawUnitCost))
+                    .setScale(0, RoundingMode.HALF_UP)
+                    .intValue();
+            totalCost += lineCost;
+
+            raw.setQtyOnHand(raw.getQtyOnHand().subtract(consumeQty));
+            raw.setUpdatedAt(now);
+            ingredientRepository.save(raw);
+            deductFromBatchesFefo(raw.getId(), consumeQty);
+
+            recordMovement(
+                    business,
+                    raw,
+                    StockMovementType.CONSUME,
+                    consumeQty.negate(),
+                    rawUnitCost,
+                    null,
+                    movementNote,
+                    "merchant"
+            );
+            maybeAlertLowStock(raw);
+        }
+
+        BigDecimal producedQty = recipe.getYieldPortions().multiply(batches).setScale(4, RoundingMode.HALF_UP);
+        int unitCost = producedQty.compareTo(BigDecimal.ZERO) > 0
+                ? BigDecimal.valueOf(totalCost).divide(producedQty, 0, RoundingMode.HALF_UP).intValue()
+                : 0;
+        if (totalCost > 0 && unitCost <= 0) {
+            unitCost = 1;
+        }
+
+        BigDecimal oldOutQty = outputIngredient.getQtyOnHand();
+        int oldOutCost = outputIngredient.getAvgUnitCost();
+        BigDecimal newOutQty = oldOutQty.add(producedQty);
+        int newOutAvg = computeWeightedAvgCost(oldOutQty, oldOutCost, producedQty, unitCost);
+
+        outputIngredient.setQtyOnHand(newOutQty);
+        outputIngredient.setAvgUnitCost(newOutAvg);
+        outputIngredient.setUpdatedAt(now);
+        ingredientRepository.save(outputIngredient);
+
+        com.scanny.entity.IngredientBatch batch = new com.scanny.entity.IngredientBatch();
+        batch.setBusiness(business);
+        batch.setIngredient(outputIngredient);
+        batch.setBatchNumber("PREP-" + UUID.randomUUID().toString().substring(0, 6).toUpperCase(Locale.ROOT));
+        batch.setQtyOriginal(producedQty);
+        batch.setQtyRemaining(producedQty);
+        batch.setUnitCost(unitCost);
+        batch.setExpiryDate(request.expiryDate());
+        batch.setReceivedAt(now);
+        batch.setNotes(movementNote);
+        ingredientBatchRepository.save(batch);
+
+        recordMovement(
+                business,
+                outputIngredient,
+                StockMovementType.RECEIVE,
+                producedQty,
+                unitCost,
+                null,
+                movementNote,
+                "merchant"
+        );
+        maybeAlertLowStock(outputIngredient);
+
+        return new InventoryDtos.ProducePrepBatchResponse(
+                recipe.getId(),
+                recipe.getName(),
+                outputIngredient.getId(),
+                outputIngredient.getName(),
+                outputIngredient.getUnit(),
+                batches,
+                producedQty,
+                totalCost,
+                unitCost,
+                newOutQty
+        );
+    }
+
     @Transactional(readOnly = true)
     public InventoryDtos.RecipeResponse getRecipe(String businessId, String catalogItemId) {
         merchantAccessService.requireOwnedBusiness(businessId);
@@ -455,6 +954,10 @@ public class InventoryService {
                 throw new ApiException(400, "Duplicate ingredient in recipe.");
             }
             Ingredient ingredient = requireIngredient(businessId, lineReq.ingredientId());
+            if (ingredient.getAvgUnitCost() <= 0) {
+                throw new ApiException(400, "Ingredient \"" + ingredient.getName() + "\" has no unit cost. "
+                        + "Record a purchase or set its unit cost before adding it to a recipe, so COGS is accurate.");
+            }
             String lineUnit = lineReq.lineUnit() != null ? lineReq.lineUnit().trim() : "";
             if (!lineUnit.isBlank()) {
                 normalizeUnit(lineUnit); // allowlist check
@@ -527,11 +1030,7 @@ public class InventoryService {
         java.math.BigDecimal oldQty = ingredient.getQtyOnHand();
         int oldCost = ingredient.getAvgUnitCost();
         java.math.BigDecimal newQty = oldQty.add(qty);
-        int newAvg = newQty.compareTo(java.math.BigDecimal.ZERO) <= 0
-            ? unitCost
-            : oldQty.multiply(java.math.BigDecimal.valueOf(oldCost))
-                .add(qty.multiply(java.math.BigDecimal.valueOf(unitCost)))
-                .divide(newQty, 0, java.math.RoundingMode.HALF_UP).intValue();
+        int newAvg = computeWeightedAvgCost(oldQty, oldCost, qty, unitCost);
         ingredient.setQtyOnHand(newQty);
         ingredient.setAvgUnitCost(newAvg);
         ingredient.setUpdatedAt(java.time.Instant.now());
@@ -571,6 +1070,14 @@ public class InventoryService {
             .findByBusiness_IdAndMovementTypeAndCreatedAtBetween(
                 businessId, StockMovementType.ADJUST, from, to);
 
+        List<StockMovement> transferInMovements = stockMovementRepository
+            .findByBusiness_IdAndMovementTypeAndCreatedAtBetween(
+                businessId, StockMovementType.TRANSFER_IN, from, to);
+
+        List<StockMovement> transferOutMovements = stockMovementRepository
+            .findByBusiness_IdAndMovementTypeAndCreatedAtBetween(
+                businessId, StockMovementType.TRANSFER_OUT, from, to);
+
         java.util.Map<String, BigDecimal> grossConsume = new java.util.HashMap<>();
         java.util.Map<String, BigDecimal> reversed = new java.util.HashMap<>();
         java.util.Map<String, BigDecimal> received = new java.util.HashMap<>();
@@ -586,6 +1093,12 @@ public class InventoryService {
         }
         for (StockMovement m : receiveMovements) {
             received.merge(m.getIngredient().getId(), m.getQtyDelta().abs(), BigDecimal::add);
+        }
+        for (StockMovement m : transferInMovements) {
+            received.merge(m.getIngredient().getId(), m.getQtyDelta().abs(), BigDecimal::add);
+        }
+        for (StockMovement m : transferOutMovements) {
+            received.merge(m.getIngredient().getId(), m.getQtyDelta().abs().negate(), BigDecimal::add);
         }
         for (StockMovement m : wasteMovements) {
             wasted.merge(m.getIngredient().getId(), m.getQtyDelta().abs(), BigDecimal::add);
@@ -683,12 +1196,37 @@ public class InventoryService {
         Instant paidAt = order.getUpdatedAt() != null ? order.getUpdatedAt() : Instant.now();
 
         Set<String> itemIds = lines.stream().map(OrderLineItem::getItemId).collect(Collectors.toSet());
-        // Load the recipe lines that were active when this order was paid
-        Map<String, List<RecipeLine>> byItem = new HashMap<>();
+        Map<String, CatalogItem> catalogById = catalogItemRepository.findAllById(itemIds).stream()
+                .collect(Collectors.toMap(CatalogItem::getId, c -> c));
+
+        // Load standalone recipes linked to catalog items + their versioned lines at paidAt
+        Set<String> recipeIds = catalogById.values().stream()
+                .map(CatalogItem::getRecipeId)
+                .filter(id -> id != null && !id.isBlank())
+                .collect(Collectors.toSet());
+        Map<String, Recipe> recipeById = recipeIds.isEmpty()
+                ? Map.of()
+                : recipeRepository.findAllById(recipeIds).stream()
+                        .collect(Collectors.toMap(Recipe::getId, r -> r));
+        Map<String, List<RecipeLine>> linesByRecipeId = new HashMap<>();
+        for (String recipeId : recipeIds) {
+            List<RecipeLine> versionedLines = recipeLineRepository.findActiveByRecipeAtTime(recipeId, paidAt);
+            if (versionedLines.isEmpty()) {
+                versionedLines = recipeLineRepository.findActiveByRecipeId(recipeId);
+            }
+            if (!versionedLines.isEmpty()) {
+                linesByRecipeId.put(recipeId, versionedLines);
+            }
+        }
+
+        // Legacy fallback: direct catalogItem recipe lines if any still exist
+        Map<String, List<RecipeLine>> legacyByItem = new HashMap<>();
         for (String itemId : itemIds) {
+            CatalogItem ci = catalogById.get(itemId);
+            if (ci != null && ci.getRecipeId() != null) continue;
             List<RecipeLine> versionedLines = recipeLineRepository.findActiveAtTime(itemId, paidAt);
             if (!versionedLines.isEmpty()) {
-                byItem.put(itemId, versionedLines);
+                legacyByItem.put(itemId, versionedLines);
             }
         }
 
@@ -696,16 +1234,33 @@ public class InventoryService {
         boolean anyUnderStock = false;
 
         for (OrderLineItem line : lines) {
-            List<RecipeLine> recipe = byItem.getOrDefault(line.getItemId(), List.of());
+            CatalogItem catalogItem = catalogById.get(line.getItemId());
+            String linkedRecipeId = catalogItem != null ? catalogItem.getRecipeId() : null;
+            List<RecipeLine> recipe = linkedRecipeId != null
+                    ? linesByRecipeId.getOrDefault(linkedRecipeId, List.of())
+                    : legacyByItem.getOrDefault(line.getItemId(), List.of());
+
             if (recipe.isEmpty()) {
-                line.setCostAmount(0);
+                // Fallback to assumed production cost when no recipe is linked
+                Integer assumed = catalogItem != null ? catalogItem.getAssumedProductionCost() : null;
+                int assumedCogs = (assumed != null && assumed > 0)
+                        ? assumed * Math.max(0, line.getQuantity())
+                        : 0;
+                line.setCostAmount(assumedCogs);
+                orderCogs += assumedCogs;
                 continue;
             }
+
+            BigDecimal yieldPortions = (linkedRecipeId != null && recipeById.containsKey(linkedRecipeId))
+                    ? recipeById.get(linkedRecipeId).getYieldPortions()
+                    : BigDecimal.ONE;
             BigDecimal portions = BigDecimal.valueOf(line.getQuantity());
             int lineCogs = 0;
             for (RecipeLine recipeLine : recipe) {
                 Ingredient ingredient = recipeLine.getIngredient();
-                BigDecimal lineQty = recipeLine.getQtyPerSale().multiply(portions).setScale(4, RoundingMode.HALF_UP);
+                BigDecimal lineQty = recipeLine.getQtyPerSale()
+                        .multiply(portions)
+                        .divide(yieldPortions, 4, RoundingMode.HALF_UP);
                 String lineUnit = recipeLine.effectiveUnit();
                 String ingredientUnit = ingredient.getUnit();
 
@@ -777,7 +1332,20 @@ public class InventoryService {
         List<StockMovement> originalConsumes = stockMovementRepository
             .findByOrderIdAndMovementType(order.getId(), StockMovementType.CONSUME);
 
-        if (originalConsumes.isEmpty()) return;
+        if (originalConsumes.isEmpty()) {
+            // Assumed-production-cost orders have no CONSUME stock movements,
+            // but still carry locked COGS that must be reversed on refund/void.
+            if (order.getCogsTotal() > 0 || order.isInventoryUnderStock()) {
+                if (order.getItems() != null) {
+                    for (OrderLineItem line : order.getItems()) {
+                        line.setCostAmount(0);
+                    }
+                }
+                order.setCogsTotal(0);
+                order.setInventoryUnderStock(false);
+            }
+            return;
+        }
 
         Business business = order.getBusiness();
         Instant now = Instant.now();
@@ -791,6 +1359,7 @@ public class InventoryService {
             ingredient.setQtyOnHand(ingredient.getQtyOnHand().add(creditQty));
             ingredient.setUpdatedAt(now);
             ingredientRepository.save(ingredient);
+            recordBatch(business, ingredient, creditQty, unitCost, "", "Reversal of order " + order.getId(), now);
 
             StockMovement reverse = new StockMovement();
             reverse.setBusiness(business);
@@ -805,7 +1374,12 @@ public class InventoryService {
             stockMovementRepository.save(reverse);
         }
 
-        // Reverse COGS on the order
+        // Reverse COGS on the order and its line items
+        if (order.getItems() != null) {
+            for (OrderLineItem line : order.getItems()) {
+                line.setCostAmount(0);
+            }
+        }
         order.setCogsTotal(0);
         order.setInventoryUnderStock(false);
         // Keep inventoryConsumed = true so we don't re-consume if someone mistakenly re-pays
@@ -1013,6 +1587,28 @@ public class InventoryService {
         outboxService.enqueueRealtime("orders:" + businessId, "INGREDIENT_LOW_STOCK", businessId, payload);
     }
 
+    private void recordBatch(
+            Business business,
+            Ingredient ingredient,
+            BigDecimal qty,
+            int unitCost,
+            String batchNumber,
+            String notes,
+            Instant receivedAt
+    ) {
+        if (qty == null || qty.compareTo(BigDecimal.ZERO) <= 0) return;
+        com.scanny.entity.IngredientBatch batch = new com.scanny.entity.IngredientBatch();
+        batch.setBusiness(business);
+        batch.setIngredient(ingredient);
+        batch.setBatchNumber(batchNumber == null ? "" : batchNumber);
+        batch.setQtyOriginal(qty.setScale(4, RoundingMode.HALF_UP));
+        batch.setQtyRemaining(qty.setScale(4, RoundingMode.HALF_UP));
+        batch.setUnitCost(Math.max(0, unitCost));
+        batch.setReceivedAt(receivedAt != null ? receivedAt : Instant.now());
+        batch.setNotes(notes == null ? "" : notes);
+        ingredientBatchRepository.save(batch);
+    }
+
     /**
      * Deduct consumed quantity from active ingredient batches in FEFO order
      * (soonest-expiring first, then oldest received).
@@ -1031,6 +1627,27 @@ public class InventoryService {
             ingredientBatchRepository.save(batch);
             remaining = remaining.subtract(take);
         }
+    }
+
+    private static int computeWeightedAvgCost(
+            BigDecimal oldQty,
+            int oldCost,
+            BigDecimal addedQty,
+            int addedCost
+    ) {
+        if (addedQty == null || addedQty.compareTo(BigDecimal.ZERO) <= 0) {
+            return Math.max(0, oldCost);
+        }
+        BigDecimal effectiveOldQty = (oldQty != null && oldQty.compareTo(BigDecimal.ZERO) > 0)
+                ? oldQty
+                : BigDecimal.ZERO;
+        BigDecimal totalQty = effectiveOldQty.add(addedQty);
+        if (totalQty.compareTo(BigDecimal.ZERO) <= 0) {
+            return Math.max(0, addedCost);
+        }
+        BigDecimal totalValue = effectiveOldQty.multiply(BigDecimal.valueOf(Math.max(0, oldCost)))
+                .add(addedQty.multiply(BigDecimal.valueOf(Math.max(0, addedCost))));
+        return totalValue.divide(totalQty, 0, RoundingMode.HALF_UP).intValue();
     }
 
     private static String normalizeUnit(String unit) {

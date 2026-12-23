@@ -240,6 +240,8 @@ export const catalogApi = {
       capacity: data.capacity,
       amenities: data.amenities ?? [],
       unitsAvailable: data.unitsAvailable,
+      recipeId: data.recipeId ?? null,
+      assumedProductionCost: data.assumedProductionCost ?? null,
     })
     return response.item
   },

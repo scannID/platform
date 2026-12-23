@@ -385,6 +385,67 @@
   flex: 1;
   min-height: calc(100svh - 140px);
   padding-bottom: 12px;
+  border-radius: 18px;
+  transition: background-color 180ms ease, box-shadow 180ms ease;
+}
+
+@keyframes add-item-page-blink {
+  0%, 100% {
+    background-color: color-mix(in srgb, var(--destructive) 5%, transparent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--destructive) 45%, transparent),
+                inset 0 0 0 1px color-mix(in srgb, var(--destructive) 30%, transparent);
+  }
+  50% {
+    background-color: color-mix(in srgb, var(--destructive) 16%, transparent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--destructive) 85%, transparent),
+                0 0 24px color-mix(in srgb, var(--destructive) 25%, transparent);
+  }
+}
+
+@keyframes add-item-banner-blink {
+  0%, 100% {
+    background-color: color-mix(in srgb, var(--destructive) 14%, var(--card));
+    border-color: color-mix(in srgb, var(--destructive) 65%, var(--border));
+  }
+  50% {
+    background-color: color-mix(in srgb, var(--destructive) 26%, var(--card));
+    border-color: var(--destructive);
+  }
+}
+
+.add-item-form.add-item-cost-danger {
+  padding: 14px;
+  animation: add-item-page-blink 0.95s ease-in-out infinite;
+}
+
+.add-item-form.add-item-cost-danger .add-item-card {
+  border-color: color-mix(in srgb, var(--destructive) 55%, var(--border));
+}
+
+.add-item-danger-banner {
+  grid-column: 1 / -1;
+  position: sticky;
+  top: 12px;
+  z-index: 20;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1.5px solid var(--destructive);
+  color: var(--destructive);
+  font-size: 13px;
+  line-height: 1.45;
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--destructive) 20%, transparent);
+  animation: add-item-banner-blink 0.95s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .add-item-form.add-item-cost-danger,
+  .add-item-danger-banner {
+    animation: none;
+    background-color: color-mix(in srgb, var(--destructive) 12%, var(--card));
+  }
 }
 
 .add-item-media {

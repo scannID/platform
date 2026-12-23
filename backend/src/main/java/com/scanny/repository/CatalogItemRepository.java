@@ -56,6 +56,10 @@ public interface CatalogItemRepository extends JpaRepository<CatalogItem, String
 
     List<CatalogItem> findByBusiness_IdOrderByNameAsc(String businessId);
 
+    long countByBusiness_IdAndRecipeId(String businessId, String recipeId);
+
+    List<CatalogItem> findByBusiness_IdAndRecipeId(String businessId, String recipeId);
+
     /**
      * Returns all lodging items (ROOM/SUITE) for a business that are NOT vacant —
      * used to populate the Booked Rooms management tab.

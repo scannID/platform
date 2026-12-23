@@ -25,7 +25,9 @@ public record CatalogItemResponse(
         Integer capacity,
         List<String> amenities,
         Integer unitsAvailable,
-        RoomStatus roomStatus
+        RoomStatus roomStatus,
+        String recipeId,
+        Integer assumedProductionCost
 ) {
     public static CatalogItemResponse from(CatalogItem item) {
         List<String> gallery = JsonLists.readStringList(item.getImageUrlsJson()).stream()
@@ -48,7 +50,9 @@ public record CatalogItemResponse(
                 item.isLodging() ? item.getCapacity() : null,
                 item.isLodging() ? JsonLists.readStringList(item.getAmenitiesJson()) : null,
                 item.isLodging() ? item.getUnitsAvailable() : null,
-                item.isLodging() ? item.getRoomStatus() : null
+                item.isLodging() ? item.getRoomStatus() : null,
+                item.getRecipeId(),
+                item.getAssumedProductionCost()
         );
     }
 }

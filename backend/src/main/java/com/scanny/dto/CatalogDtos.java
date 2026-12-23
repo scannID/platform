@@ -23,7 +23,9 @@ public class CatalogDtos {
         ItemKind itemKind,
         Integer capacity,
         List<String> amenities,
-        Integer unitsAvailable
+        Integer unitsAvailable,
+        String recipeId,
+        Integer assumedProductionCost
     ) {}
 
     public record UpdateCatalogItemRequest(
@@ -40,7 +42,9 @@ public class CatalogDtos {
         ItemKind itemKind,
         Integer capacity,
         List<String> amenities,
-        Integer unitsAvailable
+        Integer unitsAvailable,
+        String recipeId,
+        Integer assumedProductionCost
     ) {}
 
     public record UpdateAvailabilityRequest(
@@ -71,7 +75,9 @@ public class CatalogDtos {
         int capacity,
         List<String> amenities,
         int unitsAvailable,
-        RoomStatus roomStatus
+        RoomStatus roomStatus,
+        String recipeId,
+        Integer assumedProductionCost
     ) {
         public static CatalogItemResponse from(CatalogItem item) {
             List<String> gallery = JsonLists.readStringList(item.getImageUrlsJson()).stream()
@@ -94,7 +100,9 @@ public class CatalogDtos {
                 item.getCapacity(),
                 JsonLists.readStringList(item.getAmenitiesJson()),
                 item.getUnitsAvailable(),
-                item.getRoomStatus()
+                item.getRoomStatus(),
+                item.getRecipeId(),
+                item.getAssumedProductionCost()
             );
         }
     }

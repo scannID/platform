@@ -99,6 +99,33 @@ public final class InventoryDtos {
             @Size(max = 500) String note
     ) {}
 
+    public record StocktakeLineRequest(
+            @NotBlank String ingredientId,
+            @NotNull @DecimalMin(value = "0.0") BigDecimal countedQty
+    ) {}
+
+    public record StocktakeRequest(
+            @Size(max = 500) String note,
+            @NotNull @Valid List<StocktakeLineRequest> lines
+    ) {}
+
+    public record StocktakeLineResult(
+            String ingredientId,
+            String ingredientName,
+            String unit,
+            BigDecimal expectedQty,
+            BigDecimal countedQty,
+            BigDecimal delta,
+            int varianceCost
+    ) {}
+
+    public record StocktakeResponse(
+            int adjustedCount,
+            int unchangedCount,
+            int totalVarianceCost,
+            List<StocktakeLineResult> lines
+    ) {}
+
     public record WasteStockRequest(
             @NotNull @DecimalMin(value = "0.0001") BigDecimal qty,
             @Size(max = 500) String note
@@ -143,6 +170,59 @@ public final class InventoryDtos {
 
     public record SetRecipeRequest(
             @NotNull @Valid List<RecipeLineRequest> lines
+    ) {}
+
+    public record CreateRecipeRequest(
+            @NotBlank @Size(max = 255) String name,
+            @Size(max = 2000) String description,
+            @DecimalMin(value = "0.01") BigDecimal yieldPortions,
+            @Size(max = 64) String outputIngredientId,
+            @NotNull @Valid List<RecipeLineRequest> lines
+    ) {}
+
+    public record UpdateRecipeRequest(
+            @Size(max = 255) String name,
+            @Size(max = 2000) String description,
+            @DecimalMin(value = "0.01") BigDecimal yieldPortions,
+            @Size(max = 64) String outputIngredientId,
+            Boolean active,
+            @Valid List<RecipeLineRequest> lines
+    ) {}
+
+    public record StandaloneRecipeResponse(
+            String id,
+            String name,
+            String description,
+            BigDecimal yieldPortions,
+            String outputIngredientId,
+            String outputIngredientName,
+            String outputIngredientUnit,
+            boolean active,
+            int estimatedCost,
+            int costPerPortion,
+            long linkedItemCount,
+            Instant createdAt,
+            Instant updatedAt,
+            List<RecipeLineResponse> lines
+    ) {}
+
+    public record ProducePrepBatchRequest(
+            @NotNull @DecimalMin(value = "0.01") BigDecimal batches,
+            java.time.LocalDate expiryDate,
+            @Size(max = 500) String note
+    ) {}
+
+    public record ProducePrepBatchResponse(
+            String recipeId,
+            String recipeName,
+            String outputIngredientId,
+            String outputIngredientName,
+            String outputUnit,
+            BigDecimal batches,
+            BigDecimal producedQty,
+            int totalCost,
+            int unitCost,
+            BigDecimal newQtyOnHand
     ) {}
 
     public record RecipeLineResponse(

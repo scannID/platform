@@ -81,6 +81,17 @@ public class CatalogItem {
     @Column(name = "room_status", nullable = false, columnDefinition = "VARCHAR(32) DEFAULT 'VACANT'")
     private RoomStatus roomStatus = RoomStatus.VACANT;
 
+    /** Optional link to a standalone Recipe in the business's Recipe Library (many-to-one). */
+    @Column(name = "recipe_id", length = 64)
+    private String recipeId;
+
+    /**
+     * Assumed per-portion production cost in UGX when no recipe is linked.
+     * For FOOD items, either recipeId or assumedProductionCost (> 0) is required for COGS tracking.
+     */
+    @Column(name = "assumed_production_cost")
+    private Integer assumedProductionCost;
+
     public String getId() {
         return id;
     }
@@ -245,5 +256,23 @@ public class CatalogItem {
     /** Returns true when this room is available for a new guest booking. */
     public boolean isAvailableForBooking() {
         return isLodging() && getRoomStatus() == RoomStatus.VACANT;
+    }
+
+    public String getRecipeId() {
+        return recipeId;
+    }
+
+    public void setRecipeId(String recipeId) {
+        this.recipeId = (recipeId == null || recipeId.isBlank()) ? null : recipeId.trim();
+    }
+
+    public Integer getAssumedProductionCost() {
+        return assumedProductionCost;
+    }
+
+    public void setAssumedProductionCost(Integer assumedProductionCost) {
+        this.assumedProductionCost = (assumedProductionCost != null && assumedProductionCost > 0)
+                ? assumedProductionCost
+                : null;
     }
 }

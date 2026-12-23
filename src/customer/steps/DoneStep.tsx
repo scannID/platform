@@ -2,6 +2,7 @@ import { Check } from 'lucide-react'
 import type { OrderStatus } from '../../api/types'
 import { OrderFeedbackForm } from '../OrderFeedbackForm'
 import { OrderStatusTracker } from '../OrderStatusTracker'
+import type { SplitShareLive } from './WaitingStep'
 import { currency } from '../utils'
 
 export function DoneStep({
@@ -11,6 +12,7 @@ export function DoneStep({
   phone,
   googleReviewUrl,
   total,
+  splitSummary,
   orderStatus,
   trackingLoading,
   trackingError,
@@ -23,6 +25,7 @@ export function DoneStep({
   phone?: string
   googleReviewUrl?: string | null
   total: number
+  splitSummary?: SplitShareLive[] | null
   orderStatus: OrderStatus
   trackingLoading?: boolean
   trackingError?: string | null
@@ -43,6 +46,23 @@ export function DoneStep({
         {orderId ? ` (${orderId})` : ''}.
       </p>
       <p className="cm-done-total">{currency(total)}</p>
+
+      {splitSummary && splitSummary.length > 0 ? (
+        <div className="cm-receipt-items" style={{ width: '100%', textAlign: 'left', margin: '4px 0 8px' }}>
+          <div className="cm-receipt-items-head">
+            <span>Split payers (MoMo)</span>
+            <span>Number</span>
+            <span>Paid</span>
+          </div>
+          {splitSummary.map((share, index) => (
+            <div className="cm-receipt-item-row" key={`${share.phone}-${index}`}>
+              <span>{share.name || `Guest ${index + 1}`}</span>
+              <span>{share.phone}</span>
+              <strong>{currency(share.amount)}</strong>
+            </div>
+          ))}
+        </div>
+      ) : null}
 
       <OrderStatusTracker status={orderStatus} loading={trackingLoading} />
       {trackingError ? <div className="cm-error cm-order-track-error">{trackingError}</div> : null}

@@ -11,6 +11,12 @@ export interface CustomerReceiptItem {
   removedIngredients?: string[]
 }
 
+export interface CustomerReceiptSplitPayer {
+  name: string
+  phone: string
+  amount: number
+}
+
 export interface CustomerReceipt {
   id: string
   orderId: string
@@ -19,6 +25,7 @@ export interface CustomerReceipt {
   businessLogoUrl?: string | null
   customerName: string
   customerPhone: string
+  splitPayers?: CustomerReceiptSplitPayer[]
   items: CustomerReceiptItem[]
   subtotal: number
   serviceFee: number
@@ -153,6 +160,7 @@ export function buildReceipt(input: {
   businessLogoUrl?: string | null
   customerName: string
   customerPhone: string
+  splitPayers?: CustomerReceiptSplitPayer[]
   items: Array<{
     itemId?: string
     name: string
@@ -187,6 +195,7 @@ export function buildReceipt(input: {
     businessLogoUrl: input.businessLogoUrl,
     customerName: input.customerName.trim(),
     customerPhone: input.customerPhone.trim(),
+    splitPayers: input.splitPayers && input.splitPayers.length > 0 ? input.splitPayers : undefined,
     items: receiptItems,
     subtotal,
     serviceFee,

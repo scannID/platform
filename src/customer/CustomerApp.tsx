@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, Clock3, Gift, Megaphone, Package, Receipt, ShoppingCart, X } from 'lucide-react'
+import { ArrowLeft, Clock3, Megaphone, Package, Receipt, ShoppingCart, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Toaster } from '@/components/ui/sonner'
 import {
@@ -279,15 +279,33 @@ export default function CustomerApp({
   }, [payableTotal])
 
   const persistPaidReceipt = useCallback(
-    (orderId: string, total: number, items: CartLine[]) => {
+    (
+      orderId: string,
+      total: number,
+      items: CartLine[],
+      explicitSplitPayers?: Array<{ name: string; phone: string; amount: number }>,
+    ) => {
       if (!business || items.length === 0) return
+      const resolvedSplitPayers =
+        explicitSplitPayers && explicitSplitPayers.length > 0
+          ? explicitSplitPayers
+          : splitSummary && splitSummary.length > 0
+            ? splitSummary.map((s) => ({ name: s.name, phone: s.phone, amount: s.amount }))
+            : splitEnabled && splitShares.length > 0
+              ? splitShares.map((s, idx) => ({
+                  name: s.name.trim() || `Guest ${idx + 1}`,
+                  phone: s.phone.trim(),
+                  amount: Math.round(Number(s.amount)) || 0,
+                }))
+              : undefined
       const receipt = buildReceipt({
         orderId,
         businessId: business.id,
         businessName: business.name,
         businessLogoUrl: business.logoUrl,
         customerName: customerName.trim() || 'Guest',
-        customerPhone: phone.trim(),
+        customerPhone: resolvedSplitPayers?.[0]?.phone || phone.trim(),
+        splitPayers: resolvedSplitPayers,
         items: items.map((item) => ({
           itemId: item.id,
           name: item.name,
@@ -299,13 +317,13 @@ export default function CustomerApp({
         provider,
         serviceFeeUgx,
         orderPublicId: orderPublicId ?? null,
-        orderPhone: phone.trim() || null,
+        orderPhone: resolvedSplitPayers?.[0]?.phone || phone.trim() || null,
       })
       const next = saveReceipt(receipt)
       setReceipts(next)
       setUnreadReceiptCount(getUnreadReceiptCount())
     },
-    [business, customerName, phone, provider, serviceFeeUgx, orderPublicId],
+    [business, customerName, phone, provider, serviceFeeUgx, orderPublicId, splitSummary, splitEnabled, splitShares],
   )
 
   const applyOperationalStatus = useCallback((
@@ -550,14 +568,26 @@ export default function CustomerApp({
   }, [business?.id, business?.type])
 
   // ── Funnel: fetch pending nudge once after business loads ──────────────────
-  // Calling this endpoint marks the nudge as notified server-side (shown once).
+  // Throttled to at most once per 24h per business and only for checkout drop-offs.
   useEffect(() => {
     if (!business || nudgeFetchedRef.current) return
     nudgeFetchedRef.current = true
+    const cooldownKey = `scanny-nudge-cooldown:${businessId}`
+    try {
+      const lastShown = Number(localStorage.getItem(cooldownKey) || 0)
+      if (lastShown > 0 && Date.now() - lastShown < 24 * 60 * 60 * 1000) return
+    } catch {
+      // ignore storage errors
+    }
     const deviceId = getOrCreateDeviceId()
     funnelApi.getNudge(businessId, deviceId).then((res) => {
-      if (res.hasPendingNudge && res.lastStep) {
+      if (res.hasPendingNudge && res.lastStep && res.lastStep !== 'menu') {
         setNudgeStep(res.lastStep)
+        try {
+          localStorage.setItem(cooldownKey, String(Date.now()))
+        } catch {
+          // ignore storage errors
+        }
       }
     }).catch(() => {
       // best-effort — never blocks the menu
@@ -987,7 +1017,7 @@ export default function CustomerApp({
     const anyFailed = live.some((s) => s.status === 'FAILED')
     if (allPaid) {
       setPaymentStatus('PAID')
-      persistPaidReceipt(orderId, orderTotal, cartItems)
+      persistPaidReceipt(orderId, orderTotal, cartItems, live)
       clearCheckoutDraft(businessId)
       setCart({})
       setStep('done')
@@ -1033,7 +1063,7 @@ export default function CustomerApp({
       if (allPaid) {
         setPaymentStatus('PAID')
         if (placedOrderId) {
-          persistPaidReceipt(placedOrderId, paidTotal || payableTotal, cartItems)
+          persistPaidReceipt(placedOrderId, paidTotal || payableTotal, cartItems, next)
         }
         clearCheckoutDraft(businessId)
         setCart({})
@@ -1320,7 +1350,7 @@ export default function CustomerApp({
             if (allPaid) {
               setPaymentStatus('PAID')
               if (placedOrderId) {
-                persistPaidReceipt(placedOrderId, paidTotal || payableTotal, cartItems)
+                persistPaidReceipt(placedOrderId, paidTotal || payableTotal, cartItems, next)
               }
               clearCheckoutDraft(businessId)
               setCart({})
@@ -1471,7 +1501,7 @@ export default function CustomerApp({
     (splitShares.length >= 2 &&
       splitShares.every((share) => !validatePhone(share.phone.trim())))
   const splitReady =
-    !splitEnabled || (splitShares.length >= 2 && splitAllocated === payableTotal && splitPhonesOk)
+    !splitEnabled || (splitShares.length >= 2 && splitAllocated === payTotal && splitPhonesOk)
   const canCancel =
     step !== 'done' && (step !== 'menu' || cartCount > 0 || Boolean(placedOrderId) || Boolean(paymentId))
   const showBusyHeaderBadge = business.busyMode || business.acceptingOrders === false
@@ -1545,20 +1575,6 @@ export default function CustomerApp({
               </span>
             ) : null}
           </button>
-          {businessSupportsOffers(business.type) ? (
-            <button
-              type="button"
-              className={`cm-track-btn${showWelcome ? ' active' : ''}${welcome?.hasOffer && welcome.status === 'ISSUED' ? ' cm-ann-btn--has' : ''}`}
-              onClick={() => setShowWelcome(true)}
-              aria-label="Welcome gift"
-              title="Welcome gift"
-            >
-              <Gift size={15} />
-              {welcome?.hasOffer && welcome.status === 'ISSUED' ? (
-                <span className="cm-badge">1</span>
-              ) : null}
-            </button>
-          ) : null}
           {orderPublicId ? (
             <button
               type="button"
@@ -1700,7 +1716,10 @@ export default function CustomerApp({
           paymentMethod={paymentMethod}
           onPaymentMethod={setPaymentMethod}
           onSplitEnabled={setSplitEnabled}
-          onSplitShares={setSplitShares}
+          onSplitShares={(next) => {
+            setSplitShares(next)
+            if (phoneError) setPhoneError(null)
+          }}
           onFeeConsent={setFeeConsent}
           onProvider={setProvider}
           onPhone={(v) => {
@@ -1786,6 +1805,7 @@ export default function CustomerApp({
           phone={phone}
           googleReviewUrl={business.googleReviewUrl}
           total={paidTotal}
+          splitSummary={splitSummary}
           orderStatus={trackedOrder?.status ?? fulfillmentStatus}
           trackingLoading={trackingLoading}
           trackingError={trackingError}
@@ -1827,30 +1847,23 @@ export default function CustomerApp({
           label={
             submitting
               ? splitEnabled
-                ? 'Prompting payers…'
+                ? 'Sending requests…'
                 : 'Sending…'
               : paymentMethod === 'CASH'
                 ? !feeConsent
                   ? 'Confirm total first'
                   : `Place order · ${currency(payTotal)}`
-                : !splitReady
-                ? !splitPhonesOk
-                  ? 'Add each MoMo number'
-                  : splitAllocated < payableTotal
-                    ? `Allocate ${currency(payableTotal - splitAllocated)} more`
-                    : 'Fix split amounts'
-                : !feeConsent
-                  ? 'Confirm total first'
                 : splitEnabled
-                  ? `Prompt ${splitShares.length} payers · ${currency(payTotal)}`
-                  : `Pay ${currency(payTotal)}`
+                  ? `Proceed · ${currency(payTotal)}`
+                  : !feeConsent
+                    ? 'Confirm total first'
+                    : `Pay ${currency(payTotal)}`
           }
           onAction={() => void submitPayment()}
           loading={submitting}
           disabled={
             submitting
-            || (paymentMethod === 'MOMO' && !splitReady)
-            || !feeConsent
+            || (!splitEnabled && !feeConsent)
             || (!placedOrderId && (cartCount === 0 || ordersPaused))
           }
         />
@@ -1914,7 +1927,14 @@ export default function CustomerApp({
           businessId={businessId}
           deviceId={getOrCreateDeviceId()}
           lastStep={nudgeStep}
-          onDismiss={() => setNudgeStep(null)}
+          onDismiss={() => {
+            try {
+              localStorage.setItem(`scanny-nudge-cooldown:${businessId}`, String(Date.now()))
+            } catch {
+              // ignore storage errors
+            }
+            setNudgeStep(null)
+          }}
         />
       ) : null}
 

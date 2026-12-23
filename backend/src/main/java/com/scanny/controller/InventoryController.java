@@ -6,6 +6,7 @@ import jakarta.validation.Valid;
 import java.util.List;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -58,6 +59,15 @@ public class InventoryController {
         return Map.of("item", inventoryService.updateIngredient(businessId, ingredientId, request));
     }
 
+    @DeleteMapping("/ingredients/{ingredientId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteIngredient(
+            @PathVariable String businessId,
+            @PathVariable String ingredientId
+    ) {
+        inventoryService.deleteIngredient(businessId, ingredientId);
+    }
+
     @PostMapping("/ingredients/{ingredientId}/receive")
     public Map<String, InventoryDtos.IngredientResponse> receiveStock(
             @PathVariable String businessId,
@@ -76,6 +86,14 @@ public class InventoryController {
         return Map.of("item", inventoryService.adjustStock(businessId, ingredientId, request));
     }
 
+    @PostMapping("/stocktake")
+    public InventoryDtos.StocktakeResponse submitStocktake(
+            @PathVariable String businessId,
+            @Valid @RequestBody InventoryDtos.StocktakeRequest request
+    ) {
+        return inventoryService.submitStocktake(businessId, request);
+    }
+
     @PostMapping("/ingredients/{ingredientId}/waste")
     public Map<String, InventoryDtos.IngredientResponse> wasteStock(
             @PathVariable String businessId,
@@ -92,6 +110,60 @@ public class InventoryController {
             @Valid @RequestBody InventoryDtos.TransferStockRequest request
     ) {
         return inventoryService.transferStock(businessId, ingredientId, request);
+    }
+
+    // ── Standalone Recipe Library ─────────────────────────────────────────────
+
+    @GetMapping("/recipes")
+    public Map<String, List<InventoryDtos.StandaloneRecipeResponse>> listRecipes(
+            @PathVariable String businessId,
+            @RequestParam(defaultValue = "false") boolean includeInactive
+    ) {
+        return Map.of("items", inventoryService.listRecipes(businessId, includeInactive));
+    }
+
+    @GetMapping("/recipes/{recipeId}")
+    public InventoryDtos.StandaloneRecipeResponse getStandaloneRecipe(
+            @PathVariable String businessId,
+            @PathVariable String recipeId
+    ) {
+        return inventoryService.getStandaloneRecipe(businessId, recipeId);
+    }
+
+    @PostMapping("/recipes")
+    @ResponseStatus(HttpStatus.CREATED)
+    public InventoryDtos.StandaloneRecipeResponse createRecipe(
+            @PathVariable String businessId,
+            @Valid @RequestBody InventoryDtos.CreateRecipeRequest request
+    ) {
+        return inventoryService.createRecipe(businessId, request);
+    }
+
+    @PutMapping("/recipes/{recipeId}")
+    public InventoryDtos.StandaloneRecipeResponse updateRecipe(
+            @PathVariable String businessId,
+            @PathVariable String recipeId,
+            @Valid @RequestBody InventoryDtos.UpdateRecipeRequest request
+    ) {
+        return inventoryService.updateRecipe(businessId, recipeId, request);
+    }
+
+    @DeleteMapping("/recipes/{recipeId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteRecipe(
+            @PathVariable String businessId,
+            @PathVariable String recipeId
+    ) {
+        inventoryService.deleteRecipe(businessId, recipeId);
+    }
+
+    @PostMapping("/recipes/{recipeId}/produce")
+    public InventoryDtos.ProducePrepBatchResponse producePrepBatch(
+            @PathVariable String businessId,
+            @PathVariable String recipeId,
+            @Valid @RequestBody InventoryDtos.ProducePrepBatchRequest request
+    ) {
+        return inventoryService.producePrepBatch(businessId, recipeId, request);
     }
 
     @GetMapping("/catalog/{catalogItemId}/recipe")

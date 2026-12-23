@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import { Smartphone, Banknote } from 'lucide-react'
 import type { Business } from '../../api/types'
 import { formatRemovedIngredients, isLodgingItem } from '../../lib/catalogCart'
@@ -69,12 +69,27 @@ export function PayStep({
   const allocated = splitShares.reduce((sum, share) => sum + (Math.round(Number(share.amount)) || 0), 0)
   const remaining = splitTotal - allocated
 
-  function setPeopleCount(count: number) {
-    onSplitShares(distributeEqually(splitTotal, count, splitShares))
-  }
+  // Automatically subdivide the current total across the chosen number of people
+  // whenever split is enabled and the total changes (e.g. cart or fee updates).
+  useEffect(() => {
+    if (!splitEnabled || splitTotal <= 0) return
+    const currentCount = splitShares.length >= 2 ? splitShares.length : 2
+    const currentSum = splitShares.reduce((sum, share) => sum + (Math.round(Number(share.amount)) || 0), 0)
+    if (splitShares.length < 2 || currentSum !== splitTotal) {
+      const next = distributeEqually(splitTotal, currentCount, splitShares)
+      if (phone.trim() && !next[0]?.phone) {
+        next[0] = { ...next[0], phone }
+      }
+      onSplitShares(next)
+    }
+  }, [splitEnabled, splitTotal]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  function splitEqually() {
-    setPeopleCount(splitShares.length || 2)
+  function setPeopleCount(count: number) {
+    const next = distributeEqually(splitTotal, count, splitShares)
+    if (phone.trim() && !next[0]?.phone) {
+      next[0] = { ...next[0], phone }
+    }
+    onSplitShares(next)
   }
 
   function updateShare(index: number, patch: Partial<SplitShareDraft>) {
@@ -90,18 +105,13 @@ export function PayStep({
   function toggleSplit(enabled: boolean) {
     onSplitEnabled(enabled)
     if (!enabled) return
-    if (splitShares.length < 2) {
-      const seeded = distributeEqually(splitTotal, 2, splitShares)
-      // Primary splitter starts with the number already entered for checkout.
-      if (phone.trim()) {
-        seeded[0] = { ...seeded[0], phone }
-      }
-      onSplitShares(seeded)
-      return
+    const count = splitShares.length >= 2 ? splitShares.length : 2
+    const seeded = distributeEqually(splitTotal, count, splitShares)
+    // Primary splitter starts with the number already entered for checkout.
+    if (phone.trim() && !seeded[0]?.phone) {
+      seeded[0] = { ...seeded[0], phone }
     }
-    if (phone.trim() && !splitShares[0]?.phone) {
-      onSplitShares(splitShares.map((share, i) => (i === 0 ? { ...share, phone } : share)))
-    }
+    onSplitShares(seeded)
   }
 
   function assignRemainderToPrimary() {
@@ -256,9 +266,6 @@ export function PayStep({
                     ))}
                   </select>
                 </label>
-                <button type="button" className="customer-secondary-btn" disabled={submitting} onClick={splitEqually}>
-                  Split equally
-                </button>
                 <ul>
                   {splitShares.map((share, index) => {
                     const shareAmount = Math.round(Number(share.amount)) || 0
@@ -324,6 +331,7 @@ export function PayStep({
                     </button>
                   )}
                 </div>
+                {phoneError ? <p className="cm-field-error">{phoneError}</p> : null}
               </>
             ) : null}
           </section>

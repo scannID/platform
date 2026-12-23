@@ -136,6 +136,7 @@ export default function App({
   const [invSearch, setInvSearch] = useState('')
   const [invMovementSearch, setInvMovementSearch] = useState('')
   const [invShowAdd, setInvShowAdd] = useState(false)
+  const [invShowAddRecipe, setInvShowAddRecipe] = useState(false)
   const invTab: 'stock' | 'recipes' | 'movements' =
     view === 'inventory-recipes' ? 'recipes' : view === 'inventory-movements' ? 'movements' : 'stock'
   const isInventoryStockView =
@@ -489,6 +490,8 @@ export default function App({
         capacity: data.capacity,
         amenities: data.amenities,
         unitsAvailable: data.unitsAvailable,
+        recipeId: data.recipeId,
+        assumedProductionCost: data.assumedProductionCost,
       })
       await refreshBusiness(business.id)
       setEditingItem(null)
@@ -707,19 +710,14 @@ export default function App({
         <nav className="side-nav" aria-label="Workspace sections">
           {([
             { id: 'account', label: 'Overview', icon: Home, merchantOnly: true },
-            { id: 'catalog', label: 'Catalog', icon: Package, perm: 'catalog:read' as PermissionId,
-              // Hotel merchants get Food + Rooms sub-items; Booked rooms lives under Orders
-              children: isHotelBusiness(business.type) ? [
-                { id: 'catalog-food', label: 'Food', icon: UtensilsCrossed },
-                { id: 'catalog-rooms', label: 'Rooms', icon: BedDouble },
-              ] : undefined,
-            },
             {
               id: 'inventory',
               label: 'Inventory',
               icon: Warehouse,
               merchantOnly: true,
               children: [
+                { id: 'inventory-suppliers', label: 'Suppliers', icon: ShoppingCart },
+                { id: 'inventory-purchase-orders', label: 'Purchase Orders', icon: Package },
                 {
                   id: 'inventory',
                   label: 'Stock',
@@ -733,10 +731,15 @@ export default function App({
                 { id: 'inventory-transfer', label: 'Transfer', icon: ArrowLeftRight },
                 { id: 'inventory-adjust', label: 'Adjust', icon: Scale },
                 { id: 'inventory-waste', label: 'Waste', icon: Trash },
-                { id: 'inventory-purchase-orders', label: 'Purchase Orders', icon: Package },
-                { id: 'inventory-suppliers', label: 'Suppliers', icon: ShoppingCart },
                 { id: 'inventory-variance', label: 'Variance', icon: BarChart3 },
               ],
+            },
+            { id: 'catalog', label: 'Catalog', icon: Package, perm: 'catalog:read' as PermissionId,
+              // Hotel merchants get Food + Rooms sub-items; Booked rooms lives under Orders
+              children: isHotelBusiness(business.type) ? [
+                { id: 'catalog-food', label: 'Food', icon: UtensilsCrossed },
+                { id: 'catalog-rooms', label: 'Rooms', icon: BedDouble },
+              ] : undefined,
             },
             {
               id: 'orders',
@@ -1112,7 +1115,12 @@ export default function App({
             )}
             {view === 'inventory' && (
               <Button type="button" size="sm" className="h-8" onClick={() => setInvShowAdd((v) => !v)}>
-                {invShowAdd ? 'Cancel' : <><Plus className="size-3.5" />Add ingredient / product</>}
+                {invShowAdd ? 'Cancel' : <><Plus className="size-3.5" />Add ingredient</>}
+              </Button>
+            )}
+            {view === 'inventory-recipes' && (
+              <Button type="button" size="sm" className="h-8" onClick={() => setInvShowAddRecipe((v) => !v)}>
+                {invShowAddRecipe ? 'Cancel' : <><Plus className="size-3.5" />Add recipe</>}
               </Button>
             )}
             {/* Dark mode toggle */}
@@ -1325,6 +1333,13 @@ export default function App({
                   onMovementSearchChange={setInvMovementSearch}
                   showAdd={view === 'inventory' ? invShowAdd : false}
                   onShowAddChange={setInvShowAdd}
+                  showAddRecipe={view === 'inventory-recipes' ? invShowAddRecipe : false}
+                  onShowAddRecipeChange={setInvShowAddRecipe}
+                  onNavigateToStockAdd={() => {
+                    setInvShowAddRecipe(false)
+                    setView('inventory')
+                    setInvShowAdd(true)
+                  }}
                 />
               </div>
             )}

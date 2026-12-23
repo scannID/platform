@@ -82,7 +82,9 @@ public class CatalogCsvService {
                     null,
                     null,
                     List.of(),
-                    row.length > 8 ? parseInt(row[8], 0) : 0
+                    row.length > 8 ? parseInt(row[8], 0) : 0,
+                    row.length > 10 && !row[10].trim().isEmpty() ? row[10].trim() : null,
+                    row.length > 11 ? parseInt(row[11], 0) : null
             );
             catalogService.createCatalogItem(businessId, request);
             imported++;

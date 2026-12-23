@@ -210,38 +210,9 @@ public class DevCatalogEnrichmentRunner implements ApplicationRunner {
         }
 
         int added = 0;
-        List<FoodSpec> foods = switch (type) {
-            case BAR -> starterCatalogService.premiumBarFood();
-            case HOTEL -> starterCatalogService.premiumHotelFood();
-            default -> starterCatalogService.premiumRestaurantFood();
-        };
-
-        // Boutique/School get a lighter pass — only Restaurant-like venues get full premium food
-        if (type == BusinessType.SCHOOL || type == BusinessType.RETAIL) {
-            return 0;
-        }
-
+        // Food items are intentionally NOT auto-seeded: every FOOD catalog item must be
+        // created with a linked recipe or assumed production cost for COGS & accounting.
         int seq = existingIds.size() + 1;
-        for (FoodSpec spec : foods) {
-            if (existingNames.contains(normalize(spec.name()))) {
-                continue;
-            }
-            String id = uniqueId(business.getId(), slug(spec.name()), existingIds, seq++);
-            CatalogItem item = new CatalogItem();
-            item.setId(id);
-            item.setBusiness(business);
-            item.setName(spec.name());
-            item.setCategory(spec.category());
-            item.setPrice(spec.price());
-            item.setDescription(spec.description());
-            item.setAvailable(true);
-            item.setItemKind(ItemKind.FOOD);
-            catalogItemRepository.save(item);
-            business.addCustomCategory(spec.category());
-            existingNames.add(normalize(spec.name()));
-            existingIds.add(id);
-            added++;
-        }
 
         if (type == BusinessType.HOTEL) {
             for (LodgingSpec spec : starterCatalogService.premiumHotelRooms()) {
@@ -271,8 +242,6 @@ public class DevCatalogEnrichmentRunner implements ApplicationRunner {
                 business.addCustomCategory(category);
             }
         }
-
-        added += addSamanthaWorldMainsIfNeeded(business, existingNames, existingIds);
 
         if (added > 0) {
             businessRepository.save(business);
@@ -382,19 +351,6 @@ public class DevCatalogEnrichmentRunner implements ApplicationRunner {
 
         int added = 0;
         int seq = 1;
-        for (FoodSpec spec : starterCatalogService.premiumHotelFood()) {
-            CatalogItem item = new CatalogItem();
-            item.setId(hotel.getId() + "-" + seq++);
-            item.setBusiness(hotel);
-            item.setName(spec.name());
-            item.setCategory(spec.category());
-            item.setPrice(spec.price());
-            item.setDescription(spec.description());
-            item.setAvailable(true);
-            item.setItemKind(ItemKind.FOOD);
-            catalogItemRepository.save(item);
-            added++;
-        }
         for (LodgingSpec spec : starterCatalogService.premiumHotelRooms()) {
             CatalogItem item = new CatalogItem();
             item.setId(hotel.getId() + "-" + seq++);

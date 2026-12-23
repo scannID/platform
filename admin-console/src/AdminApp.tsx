@@ -7,6 +7,7 @@ import {
   Building2,
   ChevronLeft,
   ChevronRight,
+  Coins,
   Cookie,
   CreditCard,
   FileText,
@@ -46,6 +47,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Toaster } from '@/components/ui/sonner'
 import OverviewPage from './pages/OverviewPage'
+import PlatformRevenuePage from './pages/PlatformRevenuePage'
 import MerchantsPage from './pages/MerchantsPage'
 import AddMerchantPage from './pages/AddMerchantPage'
 import OrdersPage from './pages/OrdersPage'
@@ -78,7 +80,7 @@ import { adminUsersApi } from './api/services'
 import type { AdminPermission, AdminMeResponse } from './api/types'
 
 type View =
-  | 'overview' | 'merchants' | 'add-merchant' | 'orders' | 'ticketing'
+  | 'overview' | 'platform-revenue' | 'merchants' | 'add-merchant' | 'orders' | 'ticketing'
   | 'users' | 'communications' | 'revenue' | 'cash-collections'
   | 'qr-activity' | 'cookie-consent' | 'reports' | 'funnel-drops'
   | 'system' | 'audit' | 'configs' | 'admins' | 'rent-properties' | 'rent-add-manager'
@@ -94,6 +96,7 @@ type NavItem = {
 
 const PAGE_META: Record<View, { eyebrow: string; title: string }> = {
   overview:                  { eyebrow: 'Admin',                   title: 'Overview' },
+  'platform-revenue':        { eyebrow: 'Admin · Platform',        title: 'Platform Revenue' },
   'accounting-restaurants':  { eyebrow: 'Admin · Accounting',      title: 'Restaurants' },
   'accounting-ticketing':    { eyebrow: 'Admin · Accounting',      title: 'Ticketing' },
   'accounting-properties':   { eyebrow: 'Admin · Accounting',      title: 'Properties' },
@@ -259,6 +262,7 @@ export default function AdminApp({
         label: null,
         items: [
           canSee('VIEW_OVERVIEW') && { id: 'overview' as const, label: 'Overview', icon: LayoutGrid },
+          (isSuperAdmin || canSee('VIEW_REVENUE')) && { id: 'platform-revenue' as const, label: 'Platform Revenue', icon: Coins },
         ].filter(Boolean) as NavItem[],
       },
       {
@@ -556,6 +560,7 @@ export default function AdminApp({
 
         <div className="admin-page">
           {view === 'overview' && <OverviewPage />}
+          {view === 'platform-revenue' && <PlatformRevenuePage />}
           {view === 'merchants' && <MerchantsPage onAddMerchant={() => setView('add-merchant')} />}
           {view === 'add-merchant' && (
             <AddMerchantPage

@@ -76,6 +76,23 @@ export interface UpdateIngredientRequest {
   active?: boolean
 }
 
+export interface StocktakeLineResult {
+  ingredientId: string
+  ingredientName: string
+  unit: string
+  expectedQty: number
+  countedQty: number
+  delta: number
+  varianceCost: number
+}
+
+export interface StocktakeResponse {
+  adjustedCount: number
+  unchangedCount: number
+  totalVarianceCost: number
+  lines: StocktakeLineResult[]
+}
+
 export interface RecipeLine {
   id?: number
   ingredientId: string
@@ -96,6 +113,61 @@ export interface Recipe {
   estimatedCost: number
   marginPercent: number | null
   lines: RecipeLine[]
+}
+
+export interface RecipeLineInput {
+  ingredientId: string
+  qtyPerSale: number
+  lineUnit?: string
+  /** 1 stockUnit = this many lineUnits (e.g. 1 bunch = 25 pcs). */
+  lineUnitsPerStockUnit?: number
+}
+
+export interface StandaloneRecipe {
+  id: string
+  name: string
+  description: string
+  yieldPortions: number
+  outputIngredientId?: string | null
+  outputIngredientName?: string | null
+  outputIngredientUnit?: string | null
+  active: boolean
+  estimatedCost: number
+  costPerPortion: number
+  linkedItemCount: number
+  createdAt?: string
+  updatedAt?: string | null
+  lines: RecipeLine[]
+}
+
+export interface ProducePrepBatchResponse {
+  recipeId: string
+  recipeName: string
+  outputIngredientId: string
+  outputIngredientName: string
+  outputUnit: string
+  batches: number
+  producedQty: number
+  totalCost: number
+  unitCost: number
+  newQtyOnHand: number
+}
+
+export interface CreateRecipeRequest {
+  name: string
+  description?: string
+  yieldPortions?: number
+  outputIngredientId?: string | null
+  lines: RecipeLineInput[]
+}
+
+export interface UpdateRecipeRequest {
+  name?: string
+  description?: string
+  yieldPortions?: number
+  outputIngredientId?: string | null
+  active?: boolean
+  lines?: RecipeLineInput[]
 }
 
 export interface StockMovement {
@@ -158,6 +230,9 @@ export const inventoryApi = {
       )
       .then((r) => r.item),
 
+  deleteIngredient: (businessId: string, ingredientId: string) =>
+    api.delete<void>(`/businesses/${businessId}/inventory/ingredients/${ingredientId}`),
+
   receive: (businessId: string, ingredientId: string, body: { qty: number; unitCost: number; supplierRef?: string; poNumber?: string; note?: string }) =>
     api
       .post<{ item: Ingredient }>(
@@ -174,6 +249,11 @@ export const inventoryApi = {
       )
       .then((r) => r.item),
 
+  stocktake: (
+    businessId: string,
+    body: { note?: string; lines: { ingredientId: string; countedQty: number }[] },
+  ) => api.post<StocktakeResponse>(`/businesses/${businessId}/inventory/stocktake`, body),
+
   waste: (businessId: string, ingredientId: string, body: { qty: number; note?: string }) =>
     api
       .post<{ item: Ingredient }>(
@@ -189,6 +269,35 @@ export const inventoryApi = {
   ) =>
     api.post<TransferStockResponse>(
       `/businesses/${businessId}/inventory/ingredients/${ingredientId}/transfer`,
+      body,
+    ),
+
+  listRecipes: (businessId: string, includeInactive = false) =>
+    api
+      .get<{ items: StandaloneRecipe[] }>(
+        `/businesses/${businessId}/inventory/recipes${includeInactive ? '?includeInactive=true' : ''}`,
+      )
+      .then((r) => r.items),
+
+  getStandaloneRecipe: (businessId: string, recipeId: string) =>
+    api.get<StandaloneRecipe>(`/businesses/${businessId}/inventory/recipes/${recipeId}`),
+
+  createRecipe: (businessId: string, body: CreateRecipeRequest) =>
+    api.post<StandaloneRecipe>(`/businesses/${businessId}/inventory/recipes`, body),
+
+  updateRecipe: (businessId: string, recipeId: string, body: UpdateRecipeRequest) =>
+    api.put<StandaloneRecipe>(`/businesses/${businessId}/inventory/recipes/${recipeId}`, body),
+
+  deleteRecipe: (businessId: string, recipeId: string) =>
+    api.delete<void>(`/businesses/${businessId}/inventory/recipes/${recipeId}`),
+
+  producePrepBatch: (
+    businessId: string,
+    recipeId: string,
+    body: { batches: number; expiryDate?: string | null; note?: string },
+  ) =>
+    api.post<ProducePrepBatchResponse>(
+      `/businesses/${businessId}/inventory/recipes/${recipeId}/produce`,
       body,
     ),
 

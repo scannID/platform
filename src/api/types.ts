@@ -30,6 +30,10 @@ export interface CatalogItem {
   unitsAvailable?: number
   /** Only populated for ROOM/SUITE items — reflects current occupancy lifecycle. */
   roomStatus?: RoomStatus
+  /** Linked standalone recipe ID (for FOOD items). */
+  recipeId?: string | null
+  /** Assumed per-portion production cost in UGX when no recipe is linked (for FOOD items). */
+  assumedProductionCost?: number | null
 }
 
 export interface Business {
@@ -93,6 +97,8 @@ export interface CreateCatalogItemRequest {
   capacity?: number
   amenities?: string[]
   unitsAvailable?: number
+  recipeId?: string | null
+  assumedProductionCost?: number | null
 }
 
 export interface UpdateCatalogItemRequest {
@@ -110,6 +116,8 @@ export interface UpdateCatalogItemRequest {
   capacity?: number
   amenities?: string[]
   unitsAvailable?: number
+  recipeId?: string | null
+  assumedProductionCost?: number | null
 }
 
 export interface CategoriesResponse {

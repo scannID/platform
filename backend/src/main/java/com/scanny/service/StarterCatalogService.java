@@ -15,26 +15,11 @@ public class StarterCatalogService {
         int index = 1;
 
         switch (type != null ? type : BusinessType.RESTAURANT) {
-            case RESTAURANT -> {
-                index = addFood(items, businessId, index, premiumRestaurantFood());
-            }
-            case BAR -> {
-                index = addFood(items, businessId, index, premiumBarFood());
-            }
-            case SCHOOL -> {
-                index = addFood(items, businessId, index, List.of(
-                        food("Lunch plate", "Meals", 8000, "Balanced canteen plate with protein, starch, and greens."),
-                        food("Term event ticket", "Tickets", 10000, "Entry for the term school event.")
-                ));
-            }
-            case RETAIL -> {
-                index = addFood(items, businessId, index, List.of(
-                        food("Featured item", "Goods", 35000, "Curated retail pick ready for pricing."),
-                        food("Delivery booking", "Services", 5000, "Same-day delivery within the city.")
-                ));
+            case RESTAURANT, BAR, SCHOOL, RETAIL -> {
+                // Food catalogs start empty so merchants attach recipes or assumed production costs
+                // for accurate COGS & accounting.
             }
             case HOTEL -> {
-                index = addFood(items, businessId, index, premiumHotelFood());
                 index = addLodging(items, businessId, index, premiumHotelRooms());
             }
         }

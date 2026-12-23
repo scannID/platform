@@ -103,7 +103,31 @@ public class H2PreHibernateColumnPatch {
             ensureColumn(stmt, "merchants", "business_city", "VARCHAR(128)");
             ensureColumn(stmt, "merchants", "business_registration_number", "VARCHAR(64)");
             ensureColumn(stmt, "merchants", "kyc_notes", "CLOB");
-            log.info("[H2PreHibernateColumnPatch] Ensured broadcast + order + rent ops + CRM + rent account + V89 + merchant KYC columns before Hibernate");
+            // Standalone recipes + mandatory food costing (V94)
+            ensureColumn(stmt, "recipe_lines", "recipe_id", "VARCHAR(64)");
+            if (tableExists(stmt, "recipe_lines")) {
+                try {
+                    stmt.execute("ALTER TABLE recipe_lines ALTER COLUMN catalog_item_id SET NULL");
+                } catch (Exception ignored) {
+                    // already nullable or column not yet created
+                }
+                stmt.executeUpdate("DELETE FROM recipe_lines WHERE recipe_id IS NULL");
+            }
+            ensureColumn(stmt, "catalog_items", "recipe_id", "VARCHAR(64)");
+            ensureColumn(stmt, "catalog_items", "assumed_production_cost", "INTEGER");
+            // Sub-recipes / prep batches (V95)
+            ensureColumn(stmt, "recipes", "output_ingredient_id", "VARCHAR(64)");
+            if (tableExists(stmt, "catalog_items")) {
+                int removed = stmt.executeUpdate(
+                        "DELETE FROM catalog_items " +
+                        "WHERE (item_kind = 'FOOD' OR item_kind IS NULL) " +
+                        "AND recipe_id IS NULL " +
+                        "AND (assumed_production_cost IS NULL OR assumed_production_cost <= 0)");
+                if (removed > 0) {
+                    log.info("[H2PreHibernateColumnPatch] Deleted {} un-costed FOOD catalog item(s) (V94)", removed);
+                }
+            }
+            log.info("[H2PreHibernateColumnPatch] Ensured broadcast + order + rent ops + CRM + rent account + V89 + merchant KYC + V94 recipe/costing columns before Hibernate");
         } catch (Exception e) {
             throw new RuntimeException("Failed to patch H2 NOT NULL columns before Hibernate", e);
         }

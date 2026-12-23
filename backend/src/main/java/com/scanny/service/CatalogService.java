@@ -4,10 +4,13 @@ import com.scanny.dto.CatalogDtos;
 import com.scanny.dto.PageDtos;
 import com.scanny.entity.Business;
 import com.scanny.entity.CatalogItem;
+import com.scanny.entity.Recipe;
 import com.scanny.exception.ApiException;
 import com.scanny.model.enums.ItemKind;
 import com.scanny.repository.CatalogItemRepository;
 import com.scanny.repository.BusinessRepository;
+import com.scanny.repository.RecipeLineRepository;
+import com.scanny.repository.RecipeRepository;
 import com.scanny.security.MerchantAccessService;
 import com.scanny.util.CatalogCategories;
 import com.scanny.util.CatalogImageUrls;
@@ -30,6 +33,8 @@ public class CatalogService {
 
     private final CatalogItemRepository catalogItemRepository;
     private final BusinessRepository businessRepository;
+    private final RecipeRepository recipeRepository;
+    private final RecipeLineRepository recipeLineRepository;
     private final MerchantAccessService merchantAccessService;
     private final AuditService auditService;
     private final RealtimeEventPublisher realtimeEventPublisher;
@@ -38,6 +43,8 @@ public class CatalogService {
     public CatalogService(
             CatalogItemRepository catalogItemRepository,
             BusinessRepository businessRepository,
+            RecipeRepository recipeRepository,
+            RecipeLineRepository recipeLineRepository,
             MerchantAccessService merchantAccessService,
             AuditService auditService,
             RealtimeEventPublisher realtimeEventPublisher,
@@ -45,6 +52,8 @@ public class CatalogService {
     ) {
         this.catalogItemRepository = catalogItemRepository;
         this.businessRepository = businessRepository;
+        this.recipeRepository = recipeRepository;
+        this.recipeLineRepository = recipeLineRepository;
         this.merchantAccessService = merchantAccessService;
         this.auditService = auditService;
         this.realtimeEventPublisher = realtimeEventPublisher;
@@ -164,6 +173,7 @@ public class CatalogService {
         ));
         item.setAvailable(request.available());
         item.setItemKind(kind);
+        applyFoodCosting(businessId, item, kind, request.recipeId(), request.assumedProductionCost());
         applyLodgingFields(item, kind, request.capacity(), request.amenities(), request.unitsAvailable());
 
         business.addCustomCategory(category);
@@ -239,6 +249,25 @@ public class CatalogService {
             item.setItemKind(request.itemKind());
         }
         ItemKind kind = item.getItemKind();
+        if (request.recipeId() != null || request.assumedProductionCost() != null || request.itemKind() != null) {
+            String nextRecipeId = request.recipeId() != null
+                    ? (request.recipeId().isBlank() ? null : request.recipeId().trim())
+                    : item.getRecipeId();
+            Integer nextAssumedCost = request.assumedProductionCost() != null
+                    ? (request.assumedProductionCost() > 0 ? request.assumedProductionCost() : null)
+                    : item.getAssumedProductionCost();
+            // Switching to recipe clears assumed cost; switching to assumed cost clears recipe
+            if (request.recipeId() != null && !request.recipeId().isBlank() && request.assumedProductionCost() == null) {
+                nextAssumedCost = null;
+            } else if (request.assumedProductionCost() != null && request.assumedProductionCost() > 0 && request.recipeId() == null) {
+                nextRecipeId = null;
+            }
+            applyFoodCosting(businessId, item, kind, nextRecipeId, nextAssumedCost);
+        } else if (kind == ItemKind.FOOD && request.price() != null && item.getAssumedProductionCost() != null) {
+            if (item.getAssumedProductionCost() >= item.getPrice()) {
+                throw new ApiException(400, "Assumed production cost must be less than the product price.");
+            }
+        }
         if (request.capacity() != null || request.amenities() != null || request.unitsAvailable() != null || request.itemKind() != null) {
             applyLodgingFields(
                     item,
@@ -280,6 +309,52 @@ public class CatalogService {
         businessService.evictMenuCache(businessId);
         realtimeEventPublisher.publishCatalogEvent(businessId, "CATALOG_ITEM_DELETED", Map.of("id", itemId));
         auditService.success("CATALOG_ITEM_DELETED", "catalog_item", itemId, Map.of("businessId", businessId));
+    }
+
+    private void applyFoodCosting(
+            String businessId,
+            CatalogItem item,
+            ItemKind kind,
+            String recipeId,
+            Integer assumedProductionCost
+    ) {
+        if (kind != ItemKind.FOOD) {
+            item.setRecipeId(null);
+            item.setAssumedProductionCost(null);
+            return;
+        }
+        String cleanRecipeId = (recipeId != null && !recipeId.isBlank()) ? recipeId.trim() : null;
+        Integer cleanAssumed = (assumedProductionCost != null && assumedProductionCost > 0)
+                ? assumedProductionCost
+                : null;
+
+        if (cleanRecipeId != null) {
+            Recipe recipe = recipeRepository.findByIdAndBusiness_Id(cleanRecipeId, businessId)
+                    .orElseThrow(() -> new ApiException(400, "Selected recipe was not found for this business."));
+            if (!recipe.isActive()) {
+                throw new ApiException(400, "Selected recipe is archived. Pick an active recipe or enter an assumed production cost.");
+            }
+            if (recipeLineRepository.findActiveByRecipeId(cleanRecipeId).isEmpty()) {
+                throw new ApiException(400, "Selected recipe has no ingredients. Add ingredients to the recipe first.");
+            }
+            item.setRecipeId(cleanRecipeId);
+            item.setAssumedProductionCost(null);
+            return;
+        }
+
+        if (cleanAssumed != null) {
+            if (cleanAssumed >= item.getPrice()) {
+                throw new ApiException(400, "Assumed production cost must be less than the product price.");
+            }
+            item.setRecipeId(null);
+            item.setAssumedProductionCost(cleanAssumed);
+            return;
+        }
+
+        throw new ApiException(
+                400,
+                "Food items require either a linked recipe or an assumed production cost (> 0) for COGS and accounting."
+        );
     }
 
     private static void applyLodgingFields(
