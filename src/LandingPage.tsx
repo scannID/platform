@@ -1011,25 +1011,6 @@ export default function KoddlyLandingPage({
               </p>
 
               <GetStartedButton onClick={onGetStarted} />
-
-              <p
-                style={{
-                  fontFamily: FONT,
-                  fontSize: 13,
-                  fontWeight: 500,
-                  lineHeight: 1.65,
-                  color: '#00000099',
-                  margin: '28px auto 0',
-                  maxWidth: 640,
-                }}
-              >
-                Operating under URSB company registration frameworks and DPO data-controller
-                obligations pursuant to the Data Protection and Privacy Act, with lawful-basis
-                processing for MoMo settlement flows, tenant KYC retention schedules, and
-                cross-border transfer safeguards — including subject-access request handling,
-                breach-notification readiness, and continuous accountability documentation for
-                Uganda-domiciled digital commerce and property receivables operations.
-              </p>
             </div>
           </div>
         </section>
@@ -1087,6 +1068,21 @@ export default function KoddlyLandingPage({
                     Koddly
                   </span>
                 </div>
+                <p
+                  style={{
+                    fontFamily: FONT,
+                    fontSize: 11,
+                    fontWeight: 400,
+                    lineHeight: 1.55,
+                    color: '#00000099',
+                    margin: '12px 0 0',
+                    maxWidth: 280,
+                  }}
+                >
+                  URSB-registered data controller under Uganda’s Data Protection and Privacy
+                  Act. Lawful MoMo and tenant KYC processing, with access-request, breach-notice,
+                  and cross-border transfer safeguards.
+                </p>
               </div>
 
               <div>
@@ -1250,7 +1246,7 @@ export default function KoddlyLandingPage({
               }}
             >
               <span style={{ fontWeight: 700 }}>
-                Koddly is a product of Qbilabs SMC Ltd. © {new Date().getFullYear()} Qbilabs SMC Ltd. All rights reserved.
+                Koddly is a product of Qbilabs SMC Ltd. © {new Date().getFullYear()}. All rights reserved.
               </span>
             </div>
           </div>

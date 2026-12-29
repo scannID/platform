@@ -136,8 +136,8 @@ const rentFeatures = [
     Icon: FileText,
     title: 'Lease management',
     body: 'Move-in dates, lease terms, renewal notices. Everything in one place.',
-    photo: '/landing/manager-portrait.jpg',
-    objectPosition: 'center 18%',
+    photo: '/landing/lease-docs.jpg',
+    objectPosition: 'center 40%',
   },
 ]
 

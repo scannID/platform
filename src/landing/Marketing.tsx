@@ -391,16 +391,16 @@ export function Manifest() {
 
 const galleryPhotos = [
   {
-    url: '/landing/waitress.jpg',
+    url: '/landing/order-in.jpg',
     caption: 'Order in, no waiting',
     rot: -5,
-    objectPosition: 'center 22%',
+    objectPosition: 'center 72%',
   },
   {
     url: '/landing/keys-agent.jpg',
     caption: 'Keys, handed over',
     rot: 3,
-    objectPosition: 'center 12%',
+    objectPosition: 'center',
   },
   {
     url: '/landing/scan-pos.jpg',
