@@ -1495,13 +1495,6 @@ export default function CustomerApp({
   const showBottomPay = step === 'pay'
   const payTotal = paidTotal || payableTotal
   const payCount = cartCount || (placedOrderId ? 1 : 0)
-  const splitAllocated = splitShares.reduce((sum, share) => sum + (Math.round(Number(share.amount)) || 0), 0)
-  const splitPhonesOk =
-    !splitEnabled ||
-    (splitShares.length >= 2 &&
-      splitShares.every((share) => !validatePhone(share.phone.trim())))
-  const splitReady =
-    !splitEnabled || (splitShares.length >= 2 && splitAllocated === payTotal && splitPhonesOk)
   const canCancel =
     step !== 'done' && (step !== 'menu' || cartCount > 0 || Boolean(placedOrderId) || Boolean(paymentId))
   const showBusyHeaderBadge = business.busyMode || business.acceptingOrders === false
