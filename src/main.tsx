@@ -629,7 +629,7 @@ if (kitchenBusinessId) {
     useEffect(() => {
       if (!authError || phase !== 'landing') return
       const shownAtKey = 'scanny-auth-error-shown-at'
-      let shownAt = 0
+      let shownAt: number
       try {
         shownAt = Number(sessionStorage.getItem(shownAtKey) || 0)
         if (!shownAt) {
