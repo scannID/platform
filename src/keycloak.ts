@@ -67,7 +67,13 @@ let initPromise: Promise<boolean> | null = null
 
 export function initKeycloak() {
   if (!initPromise) {
-    initPromise = keycloak.init({ onLoad: 'check-sso', checkLoginIframe: false })
+    // After logout the SSO cookie is already gone. Skipping check-sso avoids
+    // the / → /#error=login_required → / remount that made the screen blink.
+    const skipSsoCheck = isLoggingOut()
+    initPromise = keycloak.init({
+      ...(skipSsoCheck ? {} : { onLoad: 'check-sso' as const }),
+      checkLoginIframe: false,
+    })
   }
   return initPromise
 }
@@ -121,9 +127,24 @@ export function isStaffSession() {
   return hasPortalSession() && hasStaffRole() && !hasMerchantRole()
 }
 
+export const LOGGING_OUT_KEY = 'scanny-logging-out'
+
+export function markLoggingOut() {
+  try { sessionStorage.setItem(LOGGING_OUT_KEY, '1') } catch { /* ignore */ }
+}
+
+export function isLoggingOut() {
+  try { return sessionStorage.getItem(LOGGING_OUT_KEY) === '1' } catch { return false }
+}
+
+export function clearLoggingOut() {
+  try { sessionStorage.removeItem(LOGGING_OUT_KEY) } catch { /* ignore */ }
+}
+
 export function logoutMerchant(redirectUri: string) {
   // End the Keycloak SSO session server-side so the session cookie is cleared.
   // This prevents the rent dashboard from picking up a stale merchant SSO cookie.
+  markLoggingOut()
   return keycloak.logout({ redirectUri }).catch(() => {
     // Fallback: just clear local token and navigate
     keycloak.clearToken()
@@ -143,6 +164,7 @@ export function hasRentManagerSession(): boolean {
 export function logoutRentManager(redirectUri: string): Promise<void> {
   // End the Keycloak SSO session so the next visit cannot silent-SSO back in.
   sessionStorage.setItem('scanny-rent-force-login', '1')
+  markLoggingOut()
   return keycloak.logout({ redirectUri })
 }
 

@@ -1,0 +1,101 @@
+/* System-wide Koddly logo loader */
+
+.kode-loader {
+  display: grid;
+  justify-items: center;
+}
+
+.kode-loader-inline {
+  display: inline-grid;
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+
+.kode-loader-stage {
+  position: relative;
+  width: var(--kode-loader-size, 120px);
+  height: var(--kode-loader-size, 120px);
+  display: grid;
+  place-items: center;
+}
+
+.kode-loader-logo {
+  width: 72%;
+  height: 72%;
+  object-fit: contain;
+  display: block;
+  transform-origin: 50% 55%;
+  animation: kode-loader-shake 1.15s ease-in-out infinite;
+  will-change: transform;
+  filter: drop-shadow(0 8px 18px rgba(24, 33, 31, 0.14));
+}
+
+.kode-loader-inline .kode-loader-logo {
+  width: 100%;
+  height: 100%;
+  filter: none;
+}
+
+.kode-loader-shadow {
+  position: absolute;
+  bottom: 10%;
+  left: 50%;
+  width: 44%;
+  height: 9%;
+  border-radius: 50%;
+  background: rgba(24, 33, 31, 0.12);
+  transform: translateX(-50%);
+  animation: kode-loader-shadow 1.15s ease-in-out infinite;
+}
+
+.kode-loader-block {
+  width: 100%;
+  min-height: 160px;
+  display: grid;
+  place-items: center;
+  padding: 24px 12px;
+}
+
+.kode-loader-page {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  background: #efe6d2;
+}
+
+@keyframes kode-loader-shake {
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+  15% { transform: translate3d(-5px, 1px, 0) rotate(-5deg); }
+  30% { transform: translate3d(5px, -1px, 0) rotate(5deg); }
+  45% { transform: translate3d(-4px, 0, 0) rotate(-3.5deg); }
+  60% { transform: translate3d(4px, 1px, 0) rotate(3.5deg); }
+  75% { transform: translate3d(-2px, 0, 0) rotate(-2deg); }
+  90% { transform: translate3d(2px, 0, 0) rotate(2deg); }
+}
+
+@keyframes kode-loader-shadow {
+  0%, 100% { transform: translateX(-50%) scaleX(1); opacity: 0.45; }
+  50% { transform: translateX(-50%) scaleX(0.72); opacity: 0.22; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kode-loader-logo,
+  .kode-loader-shadow {
+    animation: none;
+  }
+}
+
+#kode-boot-loader {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  background: #efe6d2;
+}
+
+#kode-boot-loader img {
+  width: 86px;
+  height: 86px;
+  object-fit: contain;
+  animation: kode-loader-shake 1.15s ease-in-out infinite;
+  filter: drop-shadow(0 8px 18px rgba(24, 33, 31, 0.14));
+}

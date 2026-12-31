@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { Scissors, Building2, UtensilsCrossed, Ticket, Hand } from 'lucide-react'
 import { usePageMeta } from './hooks/usePageMeta'
 import { C, FONT, heroPhoto, heroPropertyPhoto } from './landing/tokens'
-import { PunchHoles } from './landing/primitives'
+import { PunchHoles, Zigzag } from './landing/primitives'
 import { HeroSceneCycler, type HeroMode } from './landing/OrderHero'
 import { EventTicketStub } from './landing/EventHero'
 import { RentLedger, RentFeatureCards, RentPhotoStrip } from './landing/RentSection'
@@ -13,6 +13,35 @@ type KoddlyLandingPageProps = {
   onCreateEventTicket?: () => void
   onOpenRentManager?: () => void
 }
+
+const SOCIAL_ICONS = [
+  {
+    label: 'X',
+    icon: (
+      <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
+        <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-4.714-6.231-5.401 6.231H2.744l7.727-8.835L1.254 2.25H8.08l4.253 5.622L18.244 2.25zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
+      </svg>
+    ),
+  },
+  {
+    label: 'TikTok',
+    icon: (
+      <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
+        <path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-2.88 2.5 2.89 2.89 0 0 1-2.89-2.89 2.89 2.89 0 0 1 2.89-2.89c.28 0 .54.04.79.1v-3.5a6.37 6.37 0 0 0-.79-.05A6.34 6.34 0 0 0 3.15 15.3a6.34 6.34 0 0 0 6.34 6.34 6.34 6.34 0 0 0 6.34-6.34V8.73a8.19 8.19 0 0 0 4.76 1.52V6.84a4.84 4.84 0 0 1-1-.15z" />
+      </svg>
+    ),
+  },
+  {
+    label: 'Instagram',
+    icon: (
+      <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8">
+        <rect x="3.2" y="3.2" width="17.6" height="17.6" rx="5" />
+        <circle cx="12" cy="12" r="4.1" />
+        <circle cx="17.35" cy="6.65" r="1.05" fill="currentColor" stroke="none" />
+      </svg>
+    ),
+  },
+] as const
 
 export default function KoddlyLandingPage({
   onGetStarted,
@@ -259,18 +288,23 @@ export default function KoddlyLandingPage({
         }
         .koddly-footer-grid {
           display: grid;
-          grid-template-columns: 1.3fr 1fr 1fr 1fr;
-          gap: 32px;
-          padding-bottom: 32px;
+          grid-template-columns: 1.4fr 1fr 1fr 1fr;
+          gap: 36px;
+          padding: 8px 8px 28px;
         }
         .koddly-footer-bottom {
           display: flex;
           flex-direction: row;
-          gap: 8px;
-          justify-content: center;
-          text-align: center;
+          align-items: center;
+          justify-content: space-between;
+          gap: 12px;
+          text-align: left;
         }
-
+        .koddly-footer-social span {
+          border: 1px dashed #26201a66;
+          border-radius: 50%;
+          background: #efe6d2;
+        }
         @media (max-width: 860px) {
           .koddly-hero-grid {
             grid-template-columns: 1fr;
@@ -302,6 +336,8 @@ export default function KoddlyLandingPage({
           }
           .koddly-footer-bottom {
             flex-direction: column;
+            align-items: flex-start;
+            text-align: left;
           }
         }
 
@@ -1018,18 +1054,29 @@ export default function KoddlyLandingPage({
         {/* FOOTER */}
         <footer
           style={{
-            borderTop: `1px dashed ${C.ink}44`,
-            padding: '48px 24px 26px',
+            padding: '28px 0 0',
             fontFamily: FONT,
           }}
         >
           <div
             style={{
-              maxWidth: 1100,
-              margin: '0 auto',
+              width: '100%',
             }}
           >
-            <div className="koddly-footer-grid">
+            <div
+              style={{
+                filter: 'drop-shadow(0 12px 28px rgba(38,32,26,0.12))',
+              }}
+            >
+              <Zigzag color={C.paperLt} />
+              <div
+                style={{
+                  background: C.paperLt,
+                  padding: '10px clamp(24px, 5vw, 72px) 22px',
+                }}
+              >
+                <PunchHoles count={28} />
+            <div className="koddly-footer-grid" style={{ paddingTop: 22 }}>
               <div>
                 <div
                   style={{
@@ -1041,9 +1088,9 @@ export default function KoddlyLandingPage({
                 >
                   <div
                     style={{
-                      width: 28,
-                      height: 28,
-                      borderRadius: 6,
+                      width: 36,
+                      height: 36,
+                      borderRadius: 8,
                       overflow: 'hidden',
                       flexShrink: 0,
                     }}
@@ -1051,18 +1098,18 @@ export default function KoddlyLandingPage({
                     <img
                       src="/koddlylogo3.png"
                       alt=""
-                      width={28}
-                      height={28}
+                      width={36}
+                      height={36}
                       style={{ width: '100%', height: '100%', display: 'block' }}
                     />
                   </div>
                   <span
                     style={{
                       fontFamily: FONT,
-                      fontSize: 24,
-                      fontWeight: 600,
+                      fontSize: 26,
+                      fontWeight: 700,
                       letterSpacing: '0.06em',
-                      color: '#000000',
+                      color: C.ink,
                     }}
                   >
                     Koddly
@@ -1071,11 +1118,24 @@ export default function KoddlyLandingPage({
                 <p
                   style={{
                     fontFamily: FONT,
+                    fontSize: 13,
+                    fontWeight: 600,
+                    lineHeight: 1.45,
+                    color: C.ink,
+                    margin: '14px 0 0',
+                    maxWidth: 280,
+                  }}
+                >
+                  One QR for restaurants and rent.
+                </p>
+                <p
+                  style={{
+                    fontFamily: FONT,
                     fontSize: 11,
                     fontWeight: 400,
                     lineHeight: 1.55,
-                    color: '#00000099',
-                    margin: '12px 0 0',
+                    color: `${C.ink}99`,
+                    margin: '8px 0 0',
                     maxWidth: 280,
                   }}
                 >
@@ -1083,6 +1143,32 @@ export default function KoddlyLandingPage({
                   Act. Lawful MoMo and tenant KYC processing, with access-request, breach-notice,
                   and cross-border transfer safeguards.
                 </p>
+                <div
+                  className="koddly-footer-social"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 10,
+                    marginTop: 18,
+                  }}
+                >
+                  {SOCIAL_ICONS.map(({ label, icon }) => (
+                    <span
+                      key={label}
+                      aria-label={label}
+                      title={label}
+                      style={{
+                        display: 'grid',
+                        placeItems: 'center',
+                        width: 36,
+                        height: 36,
+                        color: C.ink,
+                      }}
+                    >
+                      {icon}
+                    </span>
+                  ))}
+                </div>
               </div>
 
               <div>
@@ -1090,8 +1176,8 @@ export default function KoddlyLandingPage({
                   style={{
                     fontSize: 11,
                     fontWeight: 700,
-                    letterSpacing: '0.1em',
-                    color: '#000000',
+                    letterSpacing: '0.12em',
+                    color: C.stamp,
                     marginBottom: 12,
                   }}
                 >
@@ -1135,8 +1221,8 @@ export default function KoddlyLandingPage({
                   style={{
                     fontSize: 11,
                     fontWeight: 700,
-                    letterSpacing: '0.1em',
-                    color: '#000000',
+                    letterSpacing: '0.12em',
+                    color: C.stamp,
                     marginBottom: 12,
                   }}
                 >
@@ -1196,8 +1282,8 @@ export default function KoddlyLandingPage({
                   style={{
                     fontSize: 11,
                     fontWeight: 700,
-                    letterSpacing: '0.1em',
-                    color: '#000000',
+                    letterSpacing: '0.12em',
+                    color: C.stamp,
                     marginBottom: 12,
                   }}
                 >
@@ -1237,17 +1323,21 @@ export default function KoddlyLandingPage({
             <div
               className="koddly-footer-bottom"
               style={{
-                borderTop: `1px dashed #00000044`,
-                paddingTop: 20,
-                gap: 8,
+                borderTop: `1px dashed ${C.ink}44`,
+                paddingTop: 16,
                 fontSize: 11,
                 fontWeight: 400,
-                color: '#000000',
+                color: C.ink,
               }}
             >
+              <span style={{ fontWeight: 700, letterSpacing: '0.08em', color: C.stamp }}>
+                ONE PLATFORM
+              </span>
               <span style={{ fontWeight: 700 }}>
                 Koddly is a product of Qbilabs SMC Ltd. © {new Date().getFullYear()}. All rights reserved.
               </span>
+            </div>
+              </div>
             </div>
           </div>
         </footer>

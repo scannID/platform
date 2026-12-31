@@ -102,9 +102,41 @@
       ]
     }
     </script>
+    <style>
+      html,body{background:#efe6d2}
+      #kode-boot-loader{min-height:100dvh;display:grid;place-items:center;background:#efe6d2}
+      #kode-boot-loader img{width:86px;height:86px;object-fit:contain;animation:kode-loader-shake 1.15s ease-in-out infinite;filter:drop-shadow(0 8px 18px rgba(24,33,31,.14))}
+      html.kode-logging-out,html.kode-logging-out body{background:#efe6d2}
+      #kode-boot-loader.is-firm{background:#efe6d2}
+      #kode-boot-loader.is-firm img{animation:none}
+      @keyframes kode-loader-shake{0%,100%{transform:translate3d(0,0,0) rotate(0)}15%{transform:translate3d(-5px,1px,0) rotate(-5deg)}30%{transform:translate3d(5px,-1px,0) rotate(5deg)}45%{transform:translate3d(-4px,0,0) rotate(-3.5deg)}60%{transform:translate3d(4px,1px,0) rotate(3.5deg)}75%{transform:translate3d(-2px,0,0) rotate(-2deg)}90%{transform:translate3d(2px,0,0) rotate(2deg)}}
+    </style>
+    <script>
+      try {
+        if (sessionStorage.getItem('scanny-logging-out') === '1') {
+          document.documentElement.classList.add('kode-logging-out')
+          document.documentElement.style.background = '#efe6d2'
+        }
+      } catch (e) {}
+    </script>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div id="kode-boot-loader" role="status" aria-label="Loading">
+        <img src="/koddlylogo3.png" alt="" />
+      </div>
+    </div>
+    <script>
+      try {
+        if (document.documentElement.classList.contains('kode-logging-out')) {
+          var loader = document.getElementById('kode-boot-loader')
+          if (loader) {
+            loader.classList.add('is-firm')
+            loader.setAttribute('aria-label', 'Signing you out')
+          }
+        }
+      } catch (e) {}
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

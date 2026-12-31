@@ -6,11 +6,13 @@ import '@shared/styles/mobile-base.css'
 import MarketingLayout from './marketing/MarketingLayout'
 import { slugFromPathname, MARKETING_SLUGS, type MarketingSlug } from './marketing/routes'
 import keycloak, {
+  clearLoggingOut,
   hasPortalSession,
   hasRentManagerSession,
   initKeycloak,
-  isRestaurantAccount,
+  isLoggingOut,
   logoutMerchant,
+  markLoggingOut,
   waitForKeycloak,
 } from './keycloak'
 import { applyDarkMode, initThemeFromStorage, persistDarkMode, readDarkMode } from './lib/theme'
@@ -37,6 +39,46 @@ const RentPayPage = lazy(() => import('./rent/RentPayPage'))
 const MaintenanceRequestPage = lazy(() => import('./rent/MaintenanceRequestPage'))
 const RentDashboard = lazy(() => import('./rent/RentDashboard'))
 
+function FirmHoldScreen({ label }: { label: string }) {
+  return (
+    <div
+      role="status"
+      aria-label={label}
+      style={{
+        minHeight: '100dvh',
+        display: 'grid',
+        placeItems: 'center',
+        background: '#efe6d2',
+      }}
+    >
+      <img
+        src="/koddlylogo3.png"
+        alt=""
+        width={86}
+        height={86}
+        style={{ width: 86, height: 86, display: 'block', objectFit: 'contain' }}
+      />
+    </div>
+  )
+}
+
+function CookieConsentGate() {
+  const [ready, setReady] = useState(() => !isLoggingOut())
+
+  useEffect(() => {
+    if (ready) return
+    const id = window.setInterval(() => {
+      if (!isLoggingOut()) {
+        window.clearInterval(id)
+        setReady(true)
+      }
+    }, 40)
+    return () => window.clearInterval(id)
+  }, [ready])
+
+  return ready ? <CookieConsent /> : null
+}
+
 let appRoot: ReturnType<typeof createRoot> | null = null
 
 function mount(node: ReactNode) {
@@ -46,16 +88,28 @@ function mount(node: ReactNode) {
   if (!appRoot) appRoot = createRoot(el)
   appRoot.render(
     <StrictMode>
-      {/*
-        Null Suspense fallback avoids a second logo: lazy pages (e.g. restaurant
-        customer) already render DanceLoader while their own data loads.
-      */}
-      <Suspense fallback={null}>{node}</Suspense>
+      <Suspense
+        fallback={
+          isLoggingOut() ? (
+            <FirmHoldScreen label="Signing you out" />
+          ) : (
+            <div className="kode-loader-page">
+              <DanceLoader label="Loading" />
+            </div>
+          )
+        }
+      >
+        {node}
+      </Suspense>
     </StrictMode>,
   )
 }
 
-initThemeFromStorage()
+if (isLoggingOut()) {
+  applyDarkMode(false)
+} else {
+  initThemeFromStorage()
+}
 installStripLeadingZeros()
 
 if ('serviceWorker' in navigator) {
@@ -251,15 +305,16 @@ if (kitchenBusinessId) {
         sessionStorage.removeItem(RENT_SESSION_KEY)
         sessionStorage.removeItem(RENT_FORCE_LOGIN_KEY)
 
-        // Wrong portal — flash the error on the landing login UI instead of a dedicated denial page.
+        // Wrong portal — treat as a failed login. End SSO so the landing
+        // check-sso round-trip cannot wipe the error, and do not disclose account type.
         if (authenticated && !hasRentManagerSession()) {
-          sessionStorage.setItem(
-            AUTH_ERROR_KEY,
-            isRestaurantAccount()
-              ? 'Restaurant accounts can’t open Rent Collection. Sign in with a properties account.'
-              : 'This account cannot open Rent Collection. Please sign in with a properties account.',
-          )
-          window.location.replace('/')
+          sessionStorage.setItem(AUTH_ERROR_KEY, 'Invalid credentials.')
+          sessionStorage.removeItem('scanny-auth-error-shown-at')
+          sessionStorage.setItem(RENT_FORCE_LOGIN_KEY, '1')
+          markLoggingOut()
+          void keycloak.logout({ redirectUri: window.location.origin + '/' }).catch(() => {
+            window.location.replace('/')
+          })
           return
         }
 
@@ -289,19 +344,22 @@ if (kitchenBusinessId) {
       sessionStorage.removeItem(RENT_SESSION_KEY)
       sessionStorage.removeItem(RENT_INTENT_KEY)
       sessionStorage.setItem(RENT_FORCE_LOGIN_KEY, '1')
+      markLoggingOut()
+      void import('./LandingPage')
       // Ends the Keycloak SSO session and returns straight to the public landing page.
       void keycloak.logout({
         redirectUri: window.location.origin + '/',
       })
     }
 
-    if (phase === 'boot' || phase === 'redirecting') {
+    if (phase === 'redirecting') {
+      return <FirmHoldScreen label="Signing you out" />
+    }
+
+    if (phase === 'boot') {
       return (
-        <div style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', background: '#fff', fontFamily: 'Outfit, sans-serif' }}>
-          {phase === 'redirecting'
-            ? <DanceLoader label="Signing you out…" />
-            : <DanceLoader label="Opening Rent Collection…" />
-          }
+        <div style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', background: '#efe6d2', fontFamily: 'Outfit, sans-serif' }}>
+          <DanceLoader label="Opening Rent Collection…" />
         </div>
       )
     }
@@ -396,38 +454,39 @@ if (kitchenBusinessId) {
   }
 
   function AuthBootScreen({ mode }: { mode: 'boot' | 'redirecting' }) {
+    if (mode === 'redirecting') {
+      return <FirmHoldScreen label="Signing you out" />
+    }
     return (
       <div
         style={{
           minHeight: '100dvh',
           display: 'grid',
           placeItems: 'center',
-          background: 'var(--background, #fff)',
+          background: '#efe6d2',
           color: 'var(--foreground, #111)',
           fontFamily: 'Outfit, ui-sans-serif, system-ui, sans-serif',
         }}
       >
-        {mode === 'redirecting' ? (
-          <DanceLoader label="Signing you out…" />
-        ) : (
-          <DanceLoader label="Opening your portal…" />
-        )}
+        <DanceLoader label="Opening your portal…" />
       </div>
     )
   }
 
   function Root() {
-    const [phase, setPhase] = useState<Phase>(() => (needsAuthRestore() ? 'boot' : 'landing'))
+    const [phase, setPhase] = useState<Phase>(() => {
+      if (isLoggingOut()) return 'landing'
+      return needsAuthRestore() ? 'boot' : 'landing'
+    })
     const [authError, setAuthError] = useState<string | null>(() => {
       try {
-        const msg = sessionStorage.getItem('scanny-auth-error')
-        if (msg) {
-          sessionStorage.removeItem('scanny-auth-error')
-          return msg
-        }
+        // Keep the key until the banner has been shown so Keycloak check-sso
+        // remounts cannot wipe it before it appears.
+        return sessionStorage.getItem('scanny-auth-error')
       } catch { /* ignore */ }
       return null
     })
+    const [authErrorLeaving, setAuthErrorLeaving] = useState(false)
     const [darkMode, setDarkMode] = useState(() => readDarkMode())
     const [marketingSlug, setMarketingSlug] = useState<MarketingSlug | null>(() =>
       slugFromPathname(window.location.pathname),
@@ -472,10 +531,32 @@ if (kitchenBusinessId) {
       if (sessionStorage.getItem(SESSION_KEY) !== '1') return
       enterPortal()
       window.history.pushState({ scannyPortal: 1 }, '', PORTAL_PATH)
+      void import('./LandingPage')
     }, [phase])
+
+    // Paint landing immediately after logout. check-sso is skipped, so there is no remount.
+    useEffect(() => {
+      if (!isLoggingOut()) return
+      let cancelled = false
+      applyDarkMode(false)
+      void import('./LandingPage')
+      waitForKeycloak()
+        .catch(() => false)
+        .then(() => import('./LandingPage'))
+        .finally(() => {
+          if (cancelled) return
+          clearLoggingOut()
+          document.documentElement.classList.remove('kode-logging-out')
+          setPhase('landing')
+        })
+      return () => {
+        cancelled = true
+      }
+    }, [])
 
     // Restore dashboard after intentional login or an existing Keycloak portal session.
     useEffect(() => {
+      if (isLoggingOut()) return
       const hadSession = sessionStorage.getItem(SESSION_KEY) === '1'
       const hadIntent = sessionStorage.getItem(LOGIN_INTENT_KEY) === '1'
       const openedPortalUrl = isPortalPath()
@@ -497,11 +578,11 @@ if (kitchenBusinessId) {
           }
           leavePortalToLanding()
           if ((hadIntent || openedPortalUrl) && authenticated && !hasPortalSession()) {
-            setAuthError(
-              hasRentManagerSession()
-                ? 'Property accounts can’t open the restaurant portal. Use a restaurant account, or open Rent Collection instead.'
-                : 'This account cannot open the portal. Ask your owner to invite you, or use a merchant account.',
-            )
+            // Same failed-login treatment as Rent Collection: no account-type message.
+            sessionStorage.setItem('scanny-auth-error', 'Invalid credentials.')
+            sessionStorage.removeItem('scanny-auth-error-shown-at')
+            void logoutMerchant(LANDING_URI)
+            return
           }
           setPhase('landing')
         })
@@ -544,8 +625,41 @@ if (kitchenBusinessId) {
       applyDarkMode(darkMode)
     }, [darkMode])
 
+    // Show the login error, then slide it away so it does not stay on the landing page.
+    useEffect(() => {
+      if (!authError || phase !== 'landing') return
+      const shownAtKey = 'scanny-auth-error-shown-at'
+      let shownAt = 0
+      try {
+        shownAt = Number(sessionStorage.getItem(shownAtKey) || 0)
+        if (!shownAt) {
+          shownAt = Date.now()
+          sessionStorage.setItem(shownAtKey, String(shownAt))
+        }
+      } catch {
+        shownAt = Date.now()
+      }
+      const remaining = Math.max(0, 4000 - (Date.now() - shownAt))
+      const leaveTimer = window.setTimeout(() => setAuthErrorLeaving(true), remaining)
+      const hideTimer = window.setTimeout(() => {
+        setAuthError(null)
+        setAuthErrorLeaving(false)
+        try {
+          sessionStorage.removeItem('scanny-auth-error')
+          sessionStorage.removeItem(shownAtKey)
+        } catch { /* ignore */ }
+      }, remaining + 280)
+      return () => {
+        window.clearTimeout(leaveTimer)
+        window.clearTimeout(hideTimer)
+      }
+    }, [authError, phase])
+
     function startRestaurantLogin() {
       setAuthError(null)
+      setAuthErrorLeaving(false)
+      sessionStorage.removeItem('scanny-auth-error')
+      sessionStorage.removeItem('scanny-auth-error-shown-at')
       sessionStorage.setItem(LOGIN_INTENT_KEY, '1')
       keycloak.login({ redirectUri: MERCHANT_REDIRECT_URI, prompt: 'login' }).catch((err) => {
         sessionStorage.removeItem(LOGIN_INTENT_KEY)
@@ -555,7 +669,9 @@ if (kitchenBusinessId) {
 
     function startPropertyLogin() {
       setAuthError(null)
+      setAuthErrorLeaving(false)
       sessionStorage.removeItem('scanny-auth-error')
+      sessionStorage.removeItem('scanny-auth-error-shown-at')
       sessionStorage.setItem('scanny-rent-login-intent', '1')
       keycloak.login({
         redirectUri: window.location.origin + '/rent/dashboard',
@@ -571,9 +687,12 @@ if (kitchenBusinessId) {
     }
 
     function handleLogout() {
-      setPhase('redirecting')
       leavePortalToLanding()
       clearStaffSession()
+      markLoggingOut()
+      applyDarkMode(false)
+      setPhase('landing')
+      void import('./LandingPage')
       // End SSO and land on the public home page (no intermediate marketing pages).
       void logoutMerchant(LANDING_URI)
     }
@@ -614,7 +733,9 @@ if (kitchenBusinessId) {
               position: 'fixed',
               top: 12,
               left: '50%',
-              transform: 'translateX(-50%)',
+              transform: authErrorLeaving ? 'translate(-50%, -16px)' : 'translateX(-50%)',
+              opacity: authErrorLeaving ? 0 : 1,
+              transition: 'opacity 280ms ease, transform 280ms ease',
               zIndex: 1000,
               maxWidth: 'min(520px, 92vw)',
               padding: '10px 14px',
@@ -623,12 +744,13 @@ if (kitchenBusinessId) {
               color: '#fff',
               fontSize: 14,
               boxShadow: '0 8px 24px rgba(0,0,0,.25)',
+              pointerEvents: 'none',
             }}
           >
             {authError}
           </div>
         ) : null}
-        <Suspense fallback={null}>
+        <Suspense fallback={<FirmHoldScreen label={isLoggingOut() ? 'Signing you out' : 'Koddly'} />}>
           <LandingPage
             onGetStarted={handleGetStarted}
             onOpenRestaurantPortal={startRestaurantLogin}
@@ -664,7 +786,7 @@ if (kitchenBusinessId) {
   mount(
     <>
       <Root />
-      <CookieConsent />
+      <CookieConsentGate />
     </>,
   )
 }

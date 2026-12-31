@@ -29,7 +29,7 @@ export function Zigzag({ color = C.paperLt, flip = false }) {
    Punch holes
    ------------------------------------------------------------- */
 
-export function PunchHoles() {
+export function PunchHoles({ count = 14 }: { count?: number }) {
   return (
     <div
       style={{
@@ -38,7 +38,7 @@ export function PunchHoles() {
         padding: '0 6px',
       }}
     >
-      {Array.from({ length: 14 }, (_, i) => (
+      {Array.from({ length: count }, (_, i) => (
         <div
           key={i}
           style={{

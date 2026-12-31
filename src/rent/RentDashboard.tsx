@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useId, useMemo, useState } from 'react'
 import { Toaster } from '@/components/ui/sonner'
 import { BarChart3, Building2, AlertTriangle, Bell, CalendarDays, Check, CheckCheck, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, DollarSign, FileText, Home, Landmark, LayoutGrid, LogOut, Maximize2, Menu, MessageCircleQuestion, Minimize2, Moon, Plus, Search, Shield, SlidersHorizontal, Sun, Users, Wallet, X } from 'lucide-react'
-import { rentDashboardApi, pingBackend } from './api'
+import { rentDashboardApi } from './api'
+import { LiveBadge } from '../components/LiveBadge'
 import { usePropertyManagerBroadcasts } from './hooks/usePropertyManagerBroadcasts'
 import { PropertyAnnouncementsSheet } from './PropertyAnnouncementsSheet'
 import { logoutRentManager } from '../keycloak'
 import { applyDarkMode, persistDarkMode, readDarkMode } from '../lib/theme'
 import { usePagination } from '../hooks/usePagination'
 import { PaginationBar } from '../components/PaginationBar'
-import { PagedList, PagedListBar } from './dashboard/PagedList'
+import { CollapsiblePagedList, PagedList, PagedListBar } from './dashboard/PagedList'
 import { CenteredDanceLoader } from './dashboard/opsShared'
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table'
 import type {
@@ -107,38 +108,6 @@ function DispatchCell({ status, channels, overdueDays }: { status?: DispatchStat
     : overdueDays < -60 ? 'Too old to auto-notify'
     : 'Notifying automatically…'
   return <span className="text-xs text-muted-foreground">{text}</span>
-}
-/** LIVE while the backend answers (and its database is up); DOWN the moment it stops. */
-function LiveBadge() {
-  const [state, setState] = useState<'checking' | 'up' | 'down'>('checking')
-  useEffect(() => {
-    let cancelled = false
-    const check = async () => {
-      const ok = navigator.onLine !== false && (await pingBackend())
-      if (!cancelled) setState(ok ? 'up' : 'down')
-    }
-    void check()
-    const timer = window.setInterval(() => void check(), 10000)
-    const onNet = () => void check()
-    window.addEventListener('online', onNet)
-    window.addEventListener('offline', onNet)
-    return () => {
-      cancelled = true
-      window.clearInterval(timer)
-      window.removeEventListener('online', onNet)
-      window.removeEventListener('offline', onNet)
-    }
-  }, [])
-  const label = state === 'up' ? 'LIVE' : state === 'down' ? 'DOWN' : '…'
-  return (
-    <span
-      className={`scanny-live-badge scanny-live-badge--${state}`}
-      title={state === 'up' ? 'Connected to the server' : state === 'down' ? 'Cannot reach the server' : 'Checking connection'}
-      role="status"
-    >
-      {label}
-    </span>
-  )
 }
 function MiniSparkline({
   values,
@@ -880,7 +849,10 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
             ← Back to Overview
           </button>
           <div style={{ marginBottom: 20 }}>
-            <h1 style={{ margin: 0, fontSize: 22, fontWeight: 800 }}>All Properties</h1>
+            <div className="scanny-live-title">
+              <h1 style={{ margin: 0, fontSize: 22, fontWeight: 800 }}>All Properties</h1>
+              <LiveBadge />
+            </div>
             <p style={{ margin: '4px 0 0', fontSize: 13, color: 'var(--muted-foreground)' }}>{allD.length} properties in your portfolio</p>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 16 }}>
@@ -936,6 +908,7 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
               <AlertTriangle size={22} color="oklch(0.55 0.18 30)" />
               <h1 style={{ margin: 0, fontSize: 22, fontWeight: 800 }}>Urgent Dispatch Queue</h1>
+              <LiveBadge />
             </div>
             <p style={{ margin: 0, fontSize: 13, color: 'var(--muted-foreground)' }}>{overdueQueueItems.length} late payments requiring attention</p>
           </div>
@@ -997,6 +970,7 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
               <CalendarDays size={22} color="var(--primary)" />
               <h1 style={{ margin: 0, fontSize: 22, fontWeight: 800 }}>Lease Expiration Pipeline</h1>
+              <LiveBadge />
             </div>
             <p style={{ margin: 0, fontSize: 13, color: 'var(--muted-foreground)' }}>
               {leaseExpiryQueueItems.length} leases expiring in the next 60 days
@@ -1341,7 +1315,7 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
         anyShown = true
 
         const header = (
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, flexWrap: 'wrap', gap: 8 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: paginate ? 0 : 8, flexWrap: 'wrap', gap: 8 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <Building2 size={13} color="var(--muted-foreground)" />
               <span style={{ fontSize: 12, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
@@ -1365,20 +1339,16 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
         }
 
         return (
-          <PagedList
-            key={propDash.property.id}
-            items={allUnits}
-            initialPageSize={10}
-            resetKey={`${propDash.property.id}:${allUnits.length}:${matrixFilter}:${matrixSearch}`}
-          >
-            {(pageItems, pagination) => (
-              <div className="matrix-property-group">
-                {header}
-                {renderUnitTiles(propDash, pageItems, wide)}
-                <PagedListBar pagination={pagination} />
-              </div>
-            )}
-          </PagedList>
+          <div key={propDash.property.id} className="matrix-property-group">
+            <CollapsiblePagedList
+              header={header}
+              items={allUnits}
+              initialPageSize={10}
+              resetKey={`${propDash.property.id}:${allUnits.length}:${matrixFilter}:${matrixSearch}`}
+            >
+              {(visibleUnits) => renderUnitTiles(propDash, visibleUnits, wide)}
+            </CollapsiblePagedList>
+          </div>
         )
       })
       return (
@@ -2006,20 +1976,17 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
               {/* Body */}
               <div style={{ flex: 1, overflowY: 'auto', padding: '20px 24px' }}>
                 <div style={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 12 }}>
-                  <PagedList
-                    items={allUnits}
-                    initialPageSize={10}
-                    resetKey={`${propDash.property.id}:${allUnits.length}:${matrixFilter}:${matrixSearch}`}
-                  >
-                    {(pageItems, pagination) => (
-                      <div className="matrix-property-group">
-                        <div style={{ padding: '16px 20px' }}>
-                          {renderUnitTiles(propDash, pageItems, true)}
-                        </div>
-                        <PagedListBar pagination={pagination} />
-                      </div>
-                    )}
-                  </PagedList>
+                  <div className="matrix-property-group">
+                    <div style={{ padding: '16px 20px' }}>
+                      <CollapsiblePagedList
+                        items={allUnits}
+                        initialPageSize={10}
+                        resetKey={`${propDash.property.id}:${allUnits.length}:${matrixFilter}:${matrixSearch}`}
+                      >
+                        {(visibleUnits) => renderUnitTiles(propDash, visibleUnits, true)}
+                      </CollapsiblePagedList>
+                    </div>
+                  </div>
                   {renderSelectedFooter()}
                 </div>
               </div>
@@ -2207,7 +2174,10 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
     return (
       <div>
         <div style={{ marginBottom: 16 }}>
-          <h1 style={{ margin: 0, fontSize: 22, fontWeight: 800 }}>Tenants</h1>
+          <div className="scanny-live-title">
+            <h1 style={{ margin: 0, fontSize: 22, fontWeight: 800 }}>Tenants</h1>
+            <LiveBadge />
+          </div>
           <p style={{ margin: '4px 0 0', fontSize: 13, color: 'var(--muted-foreground)' }}>{tenantRows.length} active · {vacant} vacant</p>
         </div>
         <div className="overflow-hidden rounded-xl border border-border bg-card">
@@ -2285,7 +2255,10 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
     return (
       <div>
         <div style={{ marginBottom: 16 }}>
-          <h1 style={{ margin: 0, fontSize: 22, fontWeight: 800 }}>Rent</h1>
+          <div className="scanny-live-title">
+            <h1 style={{ margin: 0, fontSize: 22, fontWeight: 800 }}>Rent</h1>
+            <LiveBadge />
+          </div>
           <p style={{ margin: '4px 0 0', fontSize: 13, color: 'var(--muted-foreground)' }}>
             {period} · {rentRows.length} occupied unit{rentRows.length !== 1 ? 's' : ''}
           </p>
@@ -2398,7 +2371,10 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
     return (
       <div>
         <div style={{ marginBottom: 16 }}>
-          <h1 style={{ margin: 0, fontSize: 22, fontWeight: 800 }}>Queries</h1>
+          <div className="scanny-live-title">
+            <h1 style={{ margin: 0, fontSize: 22, fontWeight: 800 }}>Queries</h1>
+            <LiveBadge />
+          </div>
           <p style={{ margin: '4px 0 0', fontSize: 13, color: 'var(--muted-foreground)' }}>
             Tenant queries across all properties — assign a member and their contact shows to the tenant live.
           </p>
