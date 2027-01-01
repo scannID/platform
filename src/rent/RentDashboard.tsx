@@ -219,6 +219,16 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
     try { localStorage.setItem('scanny-rent-sidebar-collapsed', sidebarCollapsed ? '1' : '0') } catch { /* ignore */ }
   }, [sidebarCollapsed])
 
+  useEffect(() => {
+    document.documentElement.classList.add('rent-dashboard-open')
+    document.body.classList.add('rent-dashboard-open')
+    return () => {
+      document.documentElement.classList.remove('rent-dashboard-open')
+      document.body.classList.remove('rent-dashboard-open')
+      document.documentElement.style.removeProperty('--app-sidebar-width')
+    }
+  }, [])
+
   // Press D to toggle dark mode (same as merchant app)
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -277,6 +287,10 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
   >([])
   const [refundsOpen, setRefundsOpen] = useState(false)
   const isMobile = useIsMobile()
+  useEffect(() => {
+    const width = isMobile ? '0px' : `${sidebarCollapsed ? 64 : 240}px`
+    document.documentElement.style.setProperty('--app-sidebar-width', width)
+  }, [isMobile, sidebarCollapsed])
   const handleMaintenanceOpenCount = useCallback((count: number) => {
     setMaintenanceOpenCount(count)
   }, [])
@@ -697,7 +711,7 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
         </button>
       </div>
       {/* Nav */}
-      <nav className="rent-side-nav" style={{ flex: 1, padding: collapsed ? '4px 4px' : '4px 12px', display: 'flex', flexDirection: 'column', gap: 2 }}>
+      <nav className="rent-side-nav" style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: collapsed ? '4px 4px' : '4px 12px', display: 'flex', flexDirection: 'column', gap: 2 }}>
         {navItems.map((item) => {
           const active = sidebarTab === item.key
           const Icon = item.icon
@@ -1949,8 +1963,8 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
           const allUnits = filterMatrixUnits(propDash)
           
           return (
-            <div style={{ position: 'fixed', inset: 0, zIndex: 40, background: 'var(--background)', display: 'flex', flexDirection: 'column' }}>
-              {/* z-40 like the fullscreen matrix: the unit sheet and Add-tenant dialogs (z-50) must open ABOVE this overlay. */}
+            <div style={{ position: 'fixed', inset: 0, zIndex: 45, background: 'var(--background)', display: 'flex', flexDirection: 'column' }}>
+              {/* z-45 covers the pinned sidebar; unit sheets and dialogs (z-50) still open above this overlay. */}
               {/* Header */}
               <div style={{ padding: '14px 24px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, background: 'var(--card)' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -1996,7 +2010,7 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
 
         {/* ── Fullscreen matrix overlay (like the Kitchen board: covers everything) ── */}
         {matrixFullscreen && (
-          <div style={{ position: 'fixed', inset: 0, zIndex: 40, background: 'var(--background)', display: 'flex', flexDirection: 'column' }}>
+          <div style={{ position: 'fixed', inset: 0, zIndex: 45, background: 'var(--background)', display: 'flex', flexDirection: 'column' }}>
             {/* Header */}
             <div style={{ padding: '14px 24px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', background: 'var(--card)' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -2397,12 +2411,22 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
   }
 
   return (
-    <div style={{ display: 'flex', minHeight: '100svh', background: 'var(--background)' }}>
+    <div className="rent-dashboard-shell" style={{ background: 'var(--background)' }}>
       <Toaster />
       {!isMobile && (
-        <aside style={{ width: sidebarCollapsed ? 64 : 240, flexShrink: 0, background: 'var(--sidebar)', borderRight: '1px solid var(--sidebar-border)', position: 'sticky', top: 0, height: '100svh', transition: 'width 0.22s cubic-bezier(0.4, 0, 0.2, 1)', overflow: 'hidden' }}>
-          {sidebarContent}
-        </aside>
+        <>
+          <div
+            aria-hidden
+            style={{
+              width: sidebarCollapsed ? 64 : 240,
+              flexShrink: 0,
+              transition: 'width 0.22s cubic-bezier(0.4, 0, 0.2, 1)',
+            }}
+          />
+          <aside style={{ width: sidebarCollapsed ? 64 : 240, background: 'var(--sidebar)', borderRight: '1px solid var(--sidebar-border)', position: 'fixed', left: 0, top: 0, bottom: 0, zIndex: 40, transition: 'width 0.22s cubic-bezier(0.4, 0, 0.2, 1)', overflow: 'hidden' }}>
+            {sidebarContent}
+          </aside>
+        </>
       )}
       {isMobile && mobileNavOpen && (
         <>
@@ -2412,9 +2436,9 @@ export default function RentDashboard({ onLogout }: { onLogout?: () => void }) {
           </aside>
         </>
       )}
-      <main style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', background: 'var(--background)' }}>
+      <main style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden', background: 'var(--background)' }}>
         {isMobile && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '12px 16px', borderBottom: '1px solid var(--border)', background: 'var(--card)', position: 'sticky', top: 0, zIndex: 100 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '12px 16px', borderBottom: '1px solid var(--border)', background: 'var(--card)', flexShrink: 0, zIndex: 40 }}>
             <button type="button" onClick={() => setMobileNavOpen(true)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--foreground)', padding: 4, display: 'flex', alignItems: 'center' }}>
               <Menu size={22} />
             </button>

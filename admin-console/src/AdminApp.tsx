@@ -220,6 +220,14 @@ export default function AdminApp({
   }, [sidebarCollapsedPref])
 
   useEffect(() => {
+    const width = isMobile ? '0px' : `${sidebarCollapsed ? 64 : 240}px`
+    document.documentElement.style.setProperty('--app-sidebar-width', width)
+    return () => {
+      document.documentElement.style.removeProperty('--app-sidebar-width')
+    }
+  }, [isMobile, sidebarCollapsed])
+
+  useEffect(() => {
     function handleKeyPress(e: KeyboardEvent) {
       if (e.key !== 'd' && e.key !== 'D') return
       if (e.metaKey || e.ctrlKey || e.altKey) return

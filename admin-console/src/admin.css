@@ -392,6 +392,17 @@ form :where(input, select, textarea)[aria-invalid="true"] {
   margin-top: 24px;
 }
 
+@media (min-width: 769px) {
+  [data-slot="sheet-overlay"] {
+    left: var(--app-sidebar-width, 0px);
+  }
+}
+
+body[data-scroll-locked] {
+  padding-right: 0 !important;
+  margin-right: 0 !important;
+}
+
 /* ── Metric cards ────────────────────────── */
 .admin-metric-grid {
   display: grid;

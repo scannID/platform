@@ -1,12 +1,33 @@
-﻿import { useCallback, useEffect, useState } from 'react'
+﻿import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
-import { Lock, ShieldAlert } from 'lucide-react'
+import {
+  Bell,
+  CreditCard,
+  Eye,
+  Flag,
+  KeyRound,
+  Lock,
+  PauseCircle,
+  QrCode,
+  Settings,
+  ShieldAlert,
+  ShoppingCart,
+  Ticket,
+} from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Separator } from '@/components/ui/separator'
 import { Switch } from '@/components/ui/switch'
 import { Badge } from '@/components/ui/badge'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -54,18 +75,62 @@ const DANGER_ACTIONS: Array<{ action: ConfigAction; title: string; desc: string 
   { action: 'reset-platform', title: 'Reset platform', desc: 'Restore config factory defaults (business data kept)' },
 ]
 
+type ConfigSheetId = ConfigSection | 'busy' | 'danger' | null
+
+function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+  return (
+    <div className="space-y-2">
+      <Label>{label}</Label>
+      {children}
+      {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
+    </div>
+  )
+}
+
+function SummaryStat({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <p className="text-sm text-muted-foreground">{label}</p>
+      <p className="mt-1 text-xl font-semibold tracking-tight text-foreground">{value}</p>
+    </div>
+  )
+}
+
+function ToggleRow({
+  title,
+  description,
+  checked,
+  disabled,
+  onCheckedChange,
+}: {
+  title: string
+  description: string
+  checked: boolean
+  disabled?: boolean
+  onCheckedChange: (value: boolean) => void
+}) {
+  return (
+    <div className="flex items-start justify-between gap-4 rounded-lg border border-border bg-background p-4">
+      <div>
+        <p className="text-sm font-medium text-foreground">{title}</p>
+        <p className="mt-1 text-xs text-muted-foreground">{description}</p>
+      </div>
+      <Switch className="" checked={checked} disabled={disabled} onCheckedChange={onCheckedChange} />
+    </div>
+  )
+}
+
 function ConfigsContent({ superAdmin, onLock }: { superAdmin: boolean; onLock: () => void }) {
   const { configs, loading, error, saving, updateSection, runAction, refresh } = useConfigs()
 
-  // Unlock token expired / revoked server-side -> back to the password screen.
   useEffect(() => {
     if (error && /locked/i.test(error)) onLock()
   }, [error, onLock])
   const [draft, setDraft] = useState<Record<ConfigSection, ConfigMap> | null>(null)
   const [saved, setSaved] = useState<string | null>(null)
   const [actionMessage, setActionMessage] = useState<string | null>(null)
+  const [sheet, setSheet] = useState<ConfigSheetId>(null)
 
-  // ── Danger zone single-dialog state (second layer — server-verified) ──────
   const [dangerAction, setDangerAction] = useState<(typeof DANGER_ACTIONS)[number] | null>(null)
   const [dangerPassword, setDangerPassword] = useState('')
   const [confirmText, setConfirmText] = useState('')
@@ -103,7 +168,6 @@ function ConfigsContent({ superAdmin, onLock }: { superAdmin: boolean; onLock: (
     }
   }
 
-  // ── System busy mode state ──
   const [systemBusy, setSystemBusy] = useState(false)
   const [busyMessage, setBusyMessage] = useState('')
   const [busyLoading, setBusyLoading] = useState(true)
@@ -204,449 +268,428 @@ function ConfigsContent({ superAdmin, onLock }: { superAdmin: boolean; onLock: (
 
   if (!draft) return null
 
+  const enabledFlags = FEATURE_FLAGS.filter((f) => asBool(draft.features[f.key])).length
+  const viewingFee = asNumber(draft.viewings?.viewingFeeUgx) || 5000
+  const serviceFee = asNumber(draft.payments.orderServiceFeeUgx, 700)
+
+  const cards: Array<{
+    id: Exclude<ConfigSheetId, null>
+    icon: typeof Settings
+    title: string
+    description: string
+  }> = [
+    {
+      id: 'platform',
+      icon: Settings,
+      title: 'Platform',
+      description: asString(draft.platform.platformName, 'Core identity and URLs'),
+    },
+    {
+      id: 'auth',
+      icon: KeyRound,
+      title: 'Authentication',
+      description: asString(draft.auth.realm, 'Keycloak SSO configuration'),
+    },
+    {
+      id: 'payments',
+      icon: CreditCard,
+      title: 'Payments',
+      description: `${asString(draft.payments.defaultCurrency, 'UGX')} · ${serviceFee.toLocaleString()} UGX fee`,
+    },
+    {
+      id: 'orders',
+      icon: ShoppingCart,
+      title: 'Orders',
+      description: `${asString(draft.orders.orderTimeoutMinutes, '0')} min timeout · ${asString(draft.orders.orderIdPrefix, 'prefix')}`,
+    },
+    {
+      id: 'qr',
+      icon: QrCode,
+      title: 'QR codes',
+      description: `${asString(draft.qr.qrTokenPrefix, 'Token')} · ${asString(draft.qr.qrCodeSizePx, 'size')} px`,
+    },
+    {
+      id: 'notifications',
+      icon: Bell,
+      title: 'Notifications',
+      description: asBool(draft.notifications.orderSmsAlerts) ? 'Order SMS alerts on' : 'Order SMS alerts off',
+    },
+    {
+      id: 'ticketing',
+      icon: Ticket,
+      title: 'Ticketing',
+      description: `Local ${asNumber(draft.ticketing?.promoTierLocalFee, 40000).toLocaleString()} UGX`,
+    },
+    {
+      id: 'viewings',
+      icon: Eye,
+      title: 'Public viewings',
+      description: asBool(draft.viewings?.viewingsPaused)
+        ? 'Paused'
+        : `${viewingFee.toLocaleString()} UGX viewing fee`,
+    },
+    {
+      id: 'busy',
+      icon: PauseCircle,
+      title: 'System busy mode',
+      description: busyLoading ? 'Checking status…' : systemBusy ? 'All systems paused' : 'Operating normally',
+    },
+    {
+      id: 'features',
+      icon: Flag,
+      title: 'Feature flags',
+      description: `${enabledFlags} of ${FEATURE_FLAGS.length} enabled`,
+    },
+    {
+      id: 'danger',
+      icon: ShieldAlert,
+      title: 'Danger zone',
+      description: 'Irreversible platform actions',
+    },
+  ]
+
+  const sheetTitle =
+    sheet === 'platform' ? 'Platform'
+      : sheet === 'auth' ? 'Authentication'
+        : sheet === 'payments' ? 'Payments'
+          : sheet === 'orders' ? 'Orders'
+            : sheet === 'qr' ? 'QR codes'
+              : sheet === 'notifications' ? 'Notifications'
+                : sheet === 'ticketing' ? 'Ticketing'
+                  : sheet === 'viewings' ? 'Public viewings'
+                    : sheet === 'busy' ? 'System busy mode'
+                      : sheet === 'features' ? 'Feature flags'
+                        : sheet === 'danger' ? 'Danger zone'
+                          : 'Configuration'
+
+  const sheetDescription =
+    sheet === 'platform' ? 'Core identity and URLs'
+      : sheet === 'auth' ? 'Keycloak SSO configuration'
+        : sheet === 'payments' ? 'Payment methods and limits'
+          : sheet === 'orders' ? 'Order lifecycle settings'
+            : sheet === 'qr' ? 'QR generation and scan settings'
+              : sheet === 'notifications' ? 'SMS, email and push config'
+                : sheet === 'ticketing' ? 'Event promotion tier fees shown to organisers'
+                  : sheet === 'viewings' ? 'Paid viewing flow for property QR scans'
+                    : sheet === 'busy' ? 'Halt orders, bookings and ticket purchases platform-wide'
+                      : sheet === 'features' ? 'Toggle platform capabilities globally'
+                        : sheet === 'danger' ? 'Irreversible actions require typed confirmation'
+                          : ''
+
+  const saveSection = sheet && sheet !== 'busy' && sheet !== 'danger' && sheet !== 'features' ? sheet : null
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+    <div className="space-y-6">
       {actionMessage && (
-        <div className="admin-card" style={{ padding: '12px 16px' }}>
-          <p style={{ margin: 0, fontSize: 13 }}>{actionMessage}</p>
-        </div>
+        <Card>
+          <CardContent>
+            <p className="m-0 text-sm">{actionMessage}</p>
+          </CardContent>
+        </Card>
       )}
+
+      <div className="space-y-1">
+        <p className="text-sm text-muted-foreground">Admin <span className="text-border">/</span> Configs</p>
+        <h1 className="text-3xl font-semibold tracking-tight text-foreground">Platform configuration</h1>
+        <p className="text-base text-muted-foreground">
+          Settings, payments, and platform controls. Open a card to edit that section.
+        </p>
+      </div>
 
       <ConfigAccessCard superAdmin={superAdmin} onLock={onLock} />
 
-      {/* ── Row 1: Platform + Auth ── */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
-        <div className="admin-card">
-          <div className="admin-card-header">
-            <div><h3>Platform</h3><p>Core identity and URLs</p></div>
-            {saved === 'platform' && <Badge variant="secondary" className="bg-emerald-50 text-emerald-700">Saved</Badge>}
-          </div>
-          <div style={{ padding: '18px 20px', display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <div style={{ display: 'grid', gap: 6 }}>
-              <Label>Platform Name</Label>
-              <Input value={asString(draft.platform.platformName)} onChange={(e) => setField('platform', 'platformName', e.target.value)} aria-label="Platform Name" />
-            </div>
-            <div style={{ display: 'grid', gap: 6 }}>
-              <Label>Support Email</Label>
-              <Input value={asString(draft.platform.supportEmail)} type="email" onChange={(e) => setField('platform', 'supportEmail', e.target.value)} aria-label="Support Email" />
-            </div>
-            <div style={{ display: 'grid', gap: 6 }}>
-              <Label>QR Scan Base URL</Label>
-              <Input value={asString(draft.platform.qrScanBaseUrl)} onChange={(e) => setField('platform', 'qrScanBaseUrl', e.target.value)} aria-label="QR Scan Base URL" />
-            </div>
-            <div style={{ display: 'grid', gap: 6 }}>
-              <Label>Merchant Portal URL</Label>
-              <Input value={asString(draft.platform.merchantPortalUrl)} onChange={(e) => setField('platform', 'merchantPortalUrl', e.target.value)} aria-label="Merchant Portal URL" />
-            </div>
-            <Button size="sm" className="w-fit" disabled={saving === 'platform'} onClick={() => save('platform')}>
-              {saving === 'platform' ? 'Saving…' : 'Save'}
-            </Button>
-          </div>
-        </div>
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-2xl">Active platform policy</CardTitle>
+          <CardDescription>Current payment, viewing, and availability rules</CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+          <SummaryStat label="Service fee" value={`${serviceFee.toLocaleString()} UGX`} />
+          <SummaryStat label="Viewing fee" value={`${viewingFee.toLocaleString()} UGX`} />
+          <SummaryStat label="Busy mode" value={systemBusy ? 'Paused' : 'Normal'} />
+          <SummaryStat label="Feature flags" value={`${enabledFlags} on`} />
+        </CardContent>
+      </Card>
 
-        <div className="admin-card">
-          <div className="admin-card-header">
-            <div><h3>Authentication</h3><p>Keycloak SSO configuration</p></div>
-            {saved === 'auth' && <Badge variant="secondary" className="bg-emerald-50 text-emerald-700">Saved</Badge>}
-          </div>
-          <div style={{ padding: '18px 20px', display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <div style={{ display: 'grid', gap: 6 }}>
-              <Label>Keycloak Auth Server URL</Label>
-              <Input value={asString(draft.auth.keycloakUrl)} onChange={(e) => setField('auth', 'keycloakUrl', e.target.value)} aria-label="Keycloak Auth Server URL" />
-            </div>
-            <div style={{ display: 'grid', gap: 6 }}>
-              <Label>Realm</Label>
-              <Input value={asString(draft.auth.realm)} onChange={(e) => setField('auth', 'realm', e.target.value)} aria-label="Realm" />
-            </div>
-            <div style={{ display: 'grid', gap: 6 }}>
-              <Label>Merchant Client ID</Label>
-              <Input value={asString(draft.auth.merchantClientId)} onChange={(e) => setField('auth', 'merchantClientId', e.target.value)} aria-label="Merchant Client ID" />
-            </div>
-            <div style={{ display: 'grid', gap: 6 }}>
-              <Label>Admin Client ID</Label>
-              <Input value={asString(draft.auth.adminClientId)} onChange={(e) => setField('auth', 'adminClientId', e.target.value)} aria-label="Admin Client ID" />
-            </div>
-            <Button size="sm" className="w-fit" disabled={saving === 'auth'} onClick={() => save('auth')}>
-              {saving === 'auth' ? 'Saving…' : 'Save'}
-            </Button>
-          </div>
+      <div>
+        <h2 className="mb-3 text-lg font-semibold text-foreground">Configuration</h2>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {cards.map((item) => {
+            const Icon = item.icon
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setSheet(item.id)}
+                className="text-left"
+              >
+                <Card className={`h-full transition-colors hover:border-primary/40 ${item.id === 'danger' ? 'ring-destructive/30' : ''} ${item.id === 'busy' && systemBusy ? 'ring-destructive/40' : ''}`}>
+                  <CardContent className="flex items-start gap-3 p-5">
+                    <span className={`flex h-11 w-11 items-center justify-center rounded-lg ${item.id === 'danger' || (item.id === 'busy' && systemBusy) ? 'bg-destructive/10 text-destructive' : 'bg-primary/10 text-primary'}`}>
+                      <Icon className="h-5 w-5" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <h3 className="font-semibold text-foreground">{item.title}</h3>
+                        {saved === item.id && <Badge variant="secondary" className="bg-emerald-50 text-emerald-700">Saved</Badge>}
+                      </div>
+                      <p className="text-sm text-muted-foreground">{item.description}</p>
+                    </div>
+                  </CardContent>
+                </Card>
+              </button>
+            )
+          })}
         </div>
       </div>
 
-      {/* ── Row 2: Payments + Orders ── */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
-        <div className="admin-card">
-          <div className="admin-card-header">
-            <div><h3>Payments</h3><p>Payment methods and limits</p></div>
-            {saved === 'payments' && <Badge variant="secondary" className="bg-emerald-50 text-emerald-700">Saved</Badge>}
-          </div>
-          <div style={{ padding: '18px 20px', display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <div style={{ display: 'grid', gap: 6 }}>
-              <Label>Default Currency</Label>
-              <Input value={asString(draft.payments.defaultCurrency)} onChange={(e) => setField('payments', 'defaultCurrency', e.target.value)} aria-label="Default Currency" />
-            </div>
-            <div style={{ display: 'grid', gap: 6 }}>
-              <Label>Flat Service Fee per Order (UGX)</Label>
-              <Input
-                value={asString(draft.payments.orderServiceFeeUgx ?? 700)}
-                type="number"
-                min={0}
-                step={50}
-                onChange={(e) => setField('payments', 'orderServiceFeeUgx', Math.max(0, Math.round(Number(e.target.value)) || 0))}
-                aria-label="Flat Service Fee per Order (UGX)"
-              />
-              <span style={{ fontSize: 11, color: 'var(--muted-foreground)' }}>
-                Flat platform fee added to every order (not a percentage). Default: 700 UGX.
-              </span>
-            </div>
-            <div style={{ display: 'grid', gap: 6 }}>
-              <Label>Min Order Amount (UGX)</Label>
-              <Input value={asString(draft.payments.minOrderAmount)} type="number" onChange={(e) => setField('payments', 'minOrderAmount', asNumber(e.target.value))} aria-label="Min Order Amount (UGX)" />
-            </div>
-            <div style={{ display: 'grid', gap: 6 }}>
-              <Label>Max Order Amount (UGX)</Label>
-              <Input value={asString(draft.payments.maxOrderAmount)} type="number" onChange={(e) => setField('payments', 'maxOrderAmount', asNumber(e.target.value))} aria-label="Max Order Amount (UGX)" />
-            </div>
-            <div style={{ display: 'grid', gap: 6 }}>
-              <Label>Payment Gateway URL</Label>
-              <Input value={asString(draft.payments.paymentGatewayUrl)} onChange={(e) => setField('payments', 'paymentGatewayUrl', e.target.value)} aria-label="Payment Gateway URL" />
-            </div>
-            <Button size="sm" className="w-fit" disabled={saving === 'payments'} onClick={() => save('payments')}>
-              {saving === 'payments' ? 'Saving…' : 'Save'}
-            </Button>
-          </div>
-        </div>
+      <Sheet open={sheet !== null} onOpenChange={(open) => { if (!open) setSheet(null) }}>
+        <SheetContent className="flex w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-[660px]">
+          <SheetHeader className="border-b border-border bg-muted/40 px-6 py-4 pr-14">
+            <SheetTitle>{sheetTitle}</SheetTitle>
+            <SheetDescription>{sheetDescription}</SheetDescription>
+          </SheetHeader>
+          <div className="flex-1 space-y-4 overflow-y-auto bg-muted/20 px-6 py-4">
+            {sheet === 'platform' && (
+              <>
+                <Field label="Platform Name">
+                  <Input value={asString(draft.platform.platformName)} onChange={(e) => setField('platform', 'platformName', e.target.value)} aria-label="Platform Name" />
+                </Field>
+                <Field label="Support Email">
+                  <Input value={asString(draft.platform.supportEmail)} type="email" onChange={(e) => setField('platform', 'supportEmail', e.target.value)} aria-label="Support Email" />
+                </Field>
+                <Field label="QR Scan Base URL">
+                  <Input value={asString(draft.platform.qrScanBaseUrl)} onChange={(e) => setField('platform', 'qrScanBaseUrl', e.target.value)} aria-label="QR Scan Base URL" />
+                </Field>
+                <Field label="Merchant Portal URL">
+                  <Input value={asString(draft.platform.merchantPortalUrl)} onChange={(e) => setField('platform', 'merchantPortalUrl', e.target.value)} aria-label="Merchant Portal URL" />
+                </Field>
+              </>
+            )}
 
-        <div className="admin-card">
-          <div className="admin-card-header">
-            <div><h3>Orders</h3><p>Order lifecycle settings</p></div>
-            {saved === 'orders' && <Badge variant="secondary" className="bg-emerald-50 text-emerald-700">Saved</Badge>}
-          </div>
-          <div style={{ padding: '18px 20px', display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <div style={{ display: 'grid', gap: 6 }}>
-              <Label>Order Timeout (minutes)</Label>
-              <Input value={asString(draft.orders.orderTimeoutMinutes)} type="number" onChange={(e) => setField('orders', 'orderTimeoutMinutes', asNumber(e.target.value))} aria-label="Order Timeout (minutes)" />
-            </div>
-            <div style={{ display: 'grid', gap: 6 }}>
-              <Label>Max Items Per Order</Label>
-              <Input value={asString(draft.orders.maxItemsPerOrder)} type="number" onChange={(e) => setField('orders', 'maxItemsPerOrder', asNumber(e.target.value))} aria-label="Max Items Per Order" />
-            </div>
-            <div style={{ display: 'grid', gap: 6 }}>
-              <Label>Auto-complete After (hours)</Label>
-              <Input value={asString(draft.orders.autoCompleteAfterHours)} type="number" onChange={(e) => setField('orders', 'autoCompleteAfterHours', asNumber(e.target.value))} aria-label="Auto-complete After (hours)" />
-            </div>
-            <div style={{ display: 'grid', gap: 6 }}>
-              <Label>Order ID Prefix</Label>
-              <Input value={asString(draft.orders.orderIdPrefix)} onChange={(e) => setField('orders', 'orderIdPrefix', e.target.value)} aria-label="Order ID Prefix" />
-            </div>
-            <Button size="sm" className="w-fit" disabled={saving === 'orders'} onClick={() => save('orders')}>
-              {saving === 'orders' ? 'Saving…' : 'Save'}
-            </Button>
-          </div>
-        </div>
-      </div>
+            {sheet === 'auth' && (
+              <>
+                <Field label="Keycloak Auth Server URL">
+                  <Input value={asString(draft.auth.keycloakUrl)} onChange={(e) => setField('auth', 'keycloakUrl', e.target.value)} aria-label="Keycloak Auth Server URL" />
+                </Field>
+                <Field label="Realm">
+                  <Input value={asString(draft.auth.realm)} onChange={(e) => setField('auth', 'realm', e.target.value)} aria-label="Realm" />
+                </Field>
+                <Field label="Merchant Client ID">
+                  <Input value={asString(draft.auth.merchantClientId)} onChange={(e) => setField('auth', 'merchantClientId', e.target.value)} aria-label="Merchant Client ID" />
+                </Field>
+                <Field label="Admin Client ID">
+                  <Input value={asString(draft.auth.adminClientId)} onChange={(e) => setField('auth', 'adminClientId', e.target.value)} aria-label="Admin Client ID" />
+                </Field>
+              </>
+            )}
 
-      {/* ── Row 3: QR + Notifications ── */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
-        <div className="admin-card">
-          <div className="admin-card-header">
-            <div><h3>QR Codes</h3><p>QR generation and scan settings</p></div>
-            {saved === 'qr' && <Badge variant="secondary" className="bg-emerald-50 text-emerald-700">Saved</Badge>}
-          </div>
-          <div style={{ padding: '18px 20px', display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <div style={{ display: 'grid', gap: 6 }}>
-              <Label>QR Token Prefix</Label>
-              <Input value={asString(draft.qr.qrTokenPrefix)} onChange={(e) => setField('qr', 'qrTokenPrefix', e.target.value)} aria-label="QR Token Prefix" />
-            </div>
-            <div style={{ display: 'grid', gap: 6 }}>
-              <Label>QR Code Size (px)</Label>
-              <Input value={asString(draft.qr.qrCodeSizePx)} type="number" onChange={(e) => setField('qr', 'qrCodeSizePx', asNumber(e.target.value))} aria-label="QR Code Size (px)" />
-            </div>
-            <div style={{ display: 'grid', gap: 6 }}>
-              <Label>Scan Rate Limit (per min)</Label>
-              <Input value={asString(draft.qr.scanRateLimitPerMin)} type="number" onChange={(e) => setField('qr', 'scanRateLimitPerMin', asNumber(e.target.value))} aria-label="Scan Rate Limit (per min)" />
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <div>
-                <p style={{ margin: 0, fontSize: 13, fontWeight: 500, color: 'var(--foreground)' }}>Track scan location</p>
-                <p style={{ margin: '2px 0 0', fontSize: 12, color: 'var(--muted-foreground)' }}>Log GPS coordinates on scan</p>
-              </div>
-              <Switch checked={asBool(draft.qr.trackScanLocation)} onCheckedChange={(v) => setField('qr', 'trackScanLocation', v)} />
-            </div>
-            <Button size="sm" className="w-fit" disabled={saving === 'qr'} onClick={() => save('qr')}>
-              {saving === 'qr' ? 'Saving…' : 'Save'}
-            </Button>
-          </div>
-        </div>
+            {sheet === 'payments' && (
+              <>
+                <Field label="Default Currency">
+                  <Input value={asString(draft.payments.defaultCurrency)} onChange={(e) => setField('payments', 'defaultCurrency', e.target.value)} aria-label="Default Currency" />
+                </Field>
+                <Field label="Flat Service Fee per Order (UGX)" hint="Flat platform fee added to every order (not a percentage). Default: 700 UGX.">
+                  <Input
+                    value={asString(draft.payments.orderServiceFeeUgx ?? 700)}
+                    type="number"
+                    min={0}
+                    step={50}
+                    onChange={(e) => setField('payments', 'orderServiceFeeUgx', Math.max(0, Math.round(Number(e.target.value)) || 0))}
+                    aria-label="Flat Service Fee per Order (UGX)"
+                  />
+                </Field>
+                <Field label="Min Order Amount (UGX)">
+                  <Input value={asString(draft.payments.minOrderAmount)} type="number" onChange={(e) => setField('payments', 'minOrderAmount', asNumber(e.target.value))} aria-label="Min Order Amount (UGX)" />
+                </Field>
+                <Field label="Max Order Amount (UGX)">
+                  <Input value={asString(draft.payments.maxOrderAmount)} type="number" onChange={(e) => setField('payments', 'maxOrderAmount', asNumber(e.target.value))} aria-label="Max Order Amount (UGX)" />
+                </Field>
+                <Field label="Payment Gateway URL">
+                  <Input value={asString(draft.payments.paymentGatewayUrl)} onChange={(e) => setField('payments', 'paymentGatewayUrl', e.target.value)} aria-label="Payment Gateway URL" />
+                </Field>
+              </>
+            )}
 
-        <div className="admin-card">
-          <div className="admin-card-header">
-            <div><h3>Notifications</h3><p>SMS, email and push config</p></div>
-            {saved === 'notif' || saved === 'notifications' ? (
-              <Badge variant="secondary" className="bg-emerald-50 text-emerald-700">Saved</Badge>
-            ) : null}
-          </div>
-          <div style={{ padding: '18px 20px', display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <div>
-                <p style={{ margin: 0, fontSize: 13, fontWeight: 500, color: 'var(--foreground)' }}>Order SMS alerts</p>
-                <p style={{ margin: '2px 0 0', fontSize: 12, color: 'var(--muted-foreground)' }}>Notify merchants on new orders</p>
-              </div>
-              <Switch checked={asBool(draft.notifications.orderSmsAlerts)} onCheckedChange={(v) => setField('notifications', 'orderSmsAlerts', v)} />
-            </div>
-            <Separator />
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <div>
-                <p style={{ margin: 0, fontSize: 13, fontWeight: 500, color: 'var(--foreground)' }}>Payment confirmation email</p>
-                <p style={{ margin: '2px 0 0', fontSize: 12, color: 'var(--muted-foreground)' }}>Send receipt to customer</p>
-              </div>
-              <Switch checked={asBool(draft.notifications.paymentConfirmationEmail)} onCheckedChange={(v) => setField('notifications', 'paymentConfirmationEmail', v)} />
-            </div>
-            <Separator />
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <div>
-                <p style={{ margin: 0, fontSize: 13, fontWeight: 500, color: 'var(--foreground)' }}>System alert emails</p>
-                <p style={{ margin: '2px 0 0', fontSize: 12, color: 'var(--muted-foreground)' }}>Send incidents to admin email</p>
-              </div>
-              <Switch checked={asBool(draft.notifications.systemAlertEmails)} onCheckedChange={(v) => setField('notifications', 'systemAlertEmails', v)} />
-            </div>
-            <Separator />
-            <div style={{ display: 'grid', gap: 6 }}>
-              <Label>SMS Gateway URL</Label>
-              <Input value={asString(draft.notifications.smsGatewayUrl)} onChange={(e) => setField('notifications', 'smsGatewayUrl', e.target.value)} aria-label="SMS Gateway URL" />
-            </div>
-            <Button size="sm" className="w-fit" disabled={saving === 'notifications'} onClick={() => save('notifications')}>
-              {saving === 'notifications' ? 'Saving…' : 'Save'}
-            </Button>
-          </div>
-        </div>
-      </div>
+            {sheet === 'orders' && (
+              <>
+                <Field label="Order Timeout (minutes)">
+                  <Input value={asString(draft.orders.orderTimeoutMinutes)} type="number" onChange={(e) => setField('orders', 'orderTimeoutMinutes', asNumber(e.target.value))} aria-label="Order Timeout (minutes)" />
+                </Field>
+                <Field label="Max Items Per Order">
+                  <Input value={asString(draft.orders.maxItemsPerOrder)} type="number" onChange={(e) => setField('orders', 'maxItemsPerOrder', asNumber(e.target.value))} aria-label="Max Items Per Order" />
+                </Field>
+                <Field label="Auto-complete After (hours)">
+                  <Input value={asString(draft.orders.autoCompleteAfterHours)} type="number" onChange={(e) => setField('orders', 'autoCompleteAfterHours', asNumber(e.target.value))} aria-label="Auto-complete After (hours)" />
+                </Field>
+                <Field label="Order ID Prefix">
+                  <Input value={asString(draft.orders.orderIdPrefix)} onChange={(e) => setField('orders', 'orderIdPrefix', e.target.value)} aria-label="Order ID Prefix" />
+                </Field>
+              </>
+            )}
 
-      {/* ── Ticketing / Promotion Tiers ── */}
-      <div className="admin-card">
-        <div className="admin-card-header">
-          <div>
-            <h3>Ticketing</h3>
-            <p>Event promotion tier fees — shown to organisers on the create-event page</p>
-          </div>
-          {saved === 'ticketing' && <Badge variant="secondary" className="bg-emerald-50 text-emerald-700">Saved</Badge>}
-        </div>
-        <div style={{ padding: '18px 20px', display: 'flex', flexDirection: 'column', gap: 18 }}>
-
-          {/* Tier fees */}
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 14 }}>
-            <div style={{ display: 'grid', gap: 6 }}>
-              <Label>Local fee — 5 km (UGX)</Label>
-              <Input
-                type="number"
-                min={0}
-                value={asNumber(draft.ticketing?.promoTierLocalFee, 40000)}
-                onChange={(e) => setField('ticketing', 'promoTierLocalFee', Number(e.target.value))}
-                aria-label="Local fee — 5 km (UGX)"
-              />
-            </div>
-            <div style={{ display: 'grid', gap: 6 }}>
-              <Label>City fee — 20 km (UGX)</Label>
-              <Input
-                type="number"
-                min={0}
-                value={asNumber(draft.ticketing?.promoTierCityFee, 80000)}
-                onChange={(e) => setField('ticketing', 'promoTierCityFee', Number(e.target.value))}
-                aria-label="City fee — 20 km (UGX)"
-              />
-            </div>
-            <div style={{ display: 'grid', gap: 6 }}>
-              <Label>Boost fee — all restaurants (UGX)</Label>
-              <Input
-                type="number"
-                min={0}
-                value={asNumber(draft.ticketing?.promoTierBoostFee, 150000)}
-                onChange={(e) => setField('ticketing', 'promoTierBoostFee', Number(e.target.value))}
-                aria-label="Boost fee — all restaurants (UGX)"
-              />
-            </div>
-          </div>
-
-          {/* Other limits */}
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
-            <div style={{ display: 'grid', gap: 6 }}>
-              <Label>Max active promos per organiser</Label>
-              <Input
-                type="number"
-                min={1}
-                value={asNumber(draft.ticketing?.promoMaxActivePerPhone, 10)}
-                onChange={(e) => setField('ticketing', 'promoMaxActivePerPhone', Number(e.target.value))}
-                aria-label="Max active promos per organiser"
-              />
-            </div>
-            <div style={{ display: 'grid', gap: 6 }}>
-              <Label>Max promotion duration (days)</Label>
-              <Input
-                type="number"
-                min={1}
-                value={asNumber(draft.ticketing?.promoMaxDays, 30)}
-                onChange={(e) => setField('ticketing', 'promoMaxDays', Number(e.target.value))}
-                aria-label="Max promotion duration (days)"
-              />
-            </div>
-          </div>
-
-          <Button
-            size="sm"
-            className="w-fit"
-            disabled={saving === 'ticketing'}
-            onClick={() => save('ticketing')}
-          >
-            {saving === 'ticketing' ? 'Saving…' : 'Save'}
-          </Button>
-        </div>
-      </div>
-
-      {/* ── Public Viewings (property QR scan) ── */}
-      <div className="admin-card">
-        <div className="admin-card-header">
-          <div>
-            <h3>Public Viewings</h3>
-            <p>Paid viewing flow shown when a prospect scans a property QR — applies to all properties</p>
-          </div>
-          {saved === 'viewings' && <Badge variant="secondary" className="bg-emerald-50 text-emerald-700">Saved</Badge>}
-        </div>
-        <div style={{ padding: '18px 20px', display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <div>
-              <p style={{ margin: 0, fontSize: 13, fontWeight: 500, color: 'var(--foreground)' }}>Pause public viewings</p>
-              <p style={{ margin: '2px 0 0', fontSize: 12, color: 'var(--muted-foreground)' }}>
-                Stops prospects from paying the viewing fee and seeing vacant units
-              </p>
-            </div>
-            <Switch
-              checked={asBool(draft.viewings?.viewingsPaused)}
-              onCheckedChange={(v) => setField('viewings', 'viewingsPaused', v)}
-            />
-          </div>
-          <Separator />
-          <div style={{ display: 'grid', gap: 6, maxWidth: 280 }}>
-            <Label>Viewing fee (UGX)</Label>
-            <Input
-              type="number"
-              min={0}
-              step={1}
-              value={asNumber(draft.viewings?.viewingFeeUgx) ? String(asNumber(draft.viewings?.viewingFeeUgx)) : ''}
-              placeholder="5000"
-              onChange={(e) => setField('viewings', 'viewingFeeUgx', Math.max(0, Math.round(Number(e.target.value)) || 0))}
-              aria-label="Viewing fee (UGX)"
-            />
-            <p style={{ margin: 0, fontSize: 11, color: 'var(--muted-foreground)' }}>Blank = default 5,000 UGX</p>
-          </div>
-          <Button size="sm" className="w-fit" disabled={saving === 'viewings'} onClick={() => save('viewings')}>
-            {saving === 'viewings' ? 'Saving…' : 'Save'}
-          </Button>
-        </div>
-      </div>
-
-      {/* ── System Busy Mode ── */}
-      <div className="admin-card" style={{ borderColor: systemBusy ? 'oklch(from var(--destructive) l c h / 60%)' : undefined }}>
-        <div className="admin-card-header">
-          <div>
-            <h3 style={{ color: systemBusy ? 'var(--destructive)' : undefined }}>System Busy Mode</h3>
-            <p>Instantly halt all orders, hotel bookings and ticket purchases platform-wide</p>
-          </div>
-          {systemBusy && <Badge variant="destructive">ACTIVE</Badge>}
-          {!systemBusy && !busyLoading && <Badge variant="secondary" className="bg-emerald-50 text-emerald-700">Normal</Badge>}
-        </div>
-        <div style={{ padding: '18px 20px', display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-            <div>
-              <p style={{ margin: 0, fontSize: 13, fontWeight: 600, color: systemBusy ? 'var(--destructive)' : 'var(--foreground)' }}>
-                {busyLoading ? 'Loading…' : systemBusy ? 'All systems are currently PAUSED' : 'All systems are operating normally'}
-              </p>
-              <p style={{ margin: '3px 0 0', fontSize: 12, color: 'var(--muted-foreground)' }}>
-                Affects restaurants, hotels and ticket sales. Takes effect immediately — no restart needed.
-              </p>
-            </div>
-            <Switch
-              checked={systemBusy}
-              disabled={busyLoading || busyToggling}
-              onCheckedChange={(v) => void toggleSystemBusy(v)}
-            />
-          </div>
-          {systemBusy || busyMessage ? (
-            <>
-              <Separator />
-              <div style={{ display: 'grid', gap: 6 }}>
-                <Label>Pause message shown to customers</Label>
-                <Input
-                  value={busyMessage}
-                  aria-label="Pause message shown to customers"
-                  onChange={(e) => setBusyMessage(e.target.value)}
-                  disabled={busyToggling}
+            {sheet === 'qr' && (
+              <>
+                <Field label="QR Token Prefix">
+                  <Input value={asString(draft.qr.qrTokenPrefix)} onChange={(e) => setField('qr', 'qrTokenPrefix', e.target.value)} aria-label="QR Token Prefix" />
+                </Field>
+                <Field label="QR Code Size (px)">
+                  <Input value={asString(draft.qr.qrCodeSizePx)} type="number" onChange={(e) => setField('qr', 'qrCodeSizePx', asNumber(e.target.value))} aria-label="QR Code Size (px)" />
+                </Field>
+                <Field label="Scan Rate Limit (per min)">
+                  <Input value={asString(draft.qr.scanRateLimitPerMin)} type="number" onChange={(e) => setField('qr', 'scanRateLimitPerMin', asNumber(e.target.value))} aria-label="Scan Rate Limit (per min)" />
+                </Field>
+                <ToggleRow
+                  title="Track scan location"
+                  description="Log GPS coordinates on scan"
+                  checked={asBool(draft.qr.trackScanLocation)}
+                  onCheckedChange={(v) => setField('qr', 'trackScanLocation', v)}
                 />
-              </div>
-              {systemBusy && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="w-fit"
-                  disabled={busyToggling}
-                  onClick={() => void toggleSystemBusy(true)}
-                >
-                  {busyToggling ? 'Updating…' : 'Update message'}
-                </Button>
-              )}
-            </>
-          ) : null}
-        </div>
-      </div>
+              </>
+            )}
 
-      {/* ── Row 4: Feature Flags ── */}
-      <div className="admin-card">
-        <div className="admin-card-header">
-          <div><h3>Feature Flags</h3><p>Toggle platform capabilities on/off globally</p></div>
-          {saved === 'features' && <Badge variant="secondary" className="bg-emerald-50 text-emerald-700">Saved</Badge>}
-        </div>
-        <div style={{ padding: '18px 20px', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
-          {FEATURE_FLAGS.map((f) => (
-            <div key={f.key} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '8px 0', borderBottom: '1px solid var(--border)' }}>
-              <div>
-                <p style={{ margin: 0, fontSize: 13, fontWeight: 500, color: 'var(--foreground)' }}>{f.label}</p>
-                <p style={{ margin: '2px 0 0', fontSize: 11, color: 'var(--muted-foreground)' }}>{f.desc}</p>
-              </div>
-              <Switch
+            {sheet === 'notifications' && (
+              <>
+                <ToggleRow
+                  title="Order SMS alerts"
+                  description="Notify merchants on new orders"
+                  checked={asBool(draft.notifications.orderSmsAlerts)}
+                  onCheckedChange={(v) => setField('notifications', 'orderSmsAlerts', v)}
+                />
+                <ToggleRow
+                  title="Payment confirmation email"
+                  description="Send receipt to customer"
+                  checked={asBool(draft.notifications.paymentConfirmationEmail)}
+                  onCheckedChange={(v) => setField('notifications', 'paymentConfirmationEmail', v)}
+                />
+                <ToggleRow
+                  title="System alert emails"
+                  description="Send incidents to admin email"
+                  checked={asBool(draft.notifications.systemAlertEmails)}
+                  onCheckedChange={(v) => setField('notifications', 'systemAlertEmails', v)}
+                />
+                <Field label="SMS Gateway URL">
+                  <Input value={asString(draft.notifications.smsGatewayUrl)} onChange={(e) => setField('notifications', 'smsGatewayUrl', e.target.value)} aria-label="SMS Gateway URL" />
+                </Field>
+              </>
+            )}
+
+            {sheet === 'ticketing' && (
+              <>
+                <Field label="Local fee — 5 km (UGX)">
+                  <Input type="number" min={0} value={asNumber(draft.ticketing?.promoTierLocalFee, 40000)} onChange={(e) => setField('ticketing', 'promoTierLocalFee', Number(e.target.value))} aria-label="Local fee — 5 km (UGX)" />
+                </Field>
+                <Field label="City fee — 20 km (UGX)">
+                  <Input type="number" min={0} value={asNumber(draft.ticketing?.promoTierCityFee, 80000)} onChange={(e) => setField('ticketing', 'promoTierCityFee', Number(e.target.value))} aria-label="City fee — 20 km (UGX)" />
+                </Field>
+                <Field label="Boost fee — all restaurants (UGX)">
+                  <Input type="number" min={0} value={asNumber(draft.ticketing?.promoTierBoostFee, 150000)} onChange={(e) => setField('ticketing', 'promoTierBoostFee', Number(e.target.value))} aria-label="Boost fee — all restaurants (UGX)" />
+                </Field>
+                <Field label="Max active promos per organiser">
+                  <Input type="number" min={1} value={asNumber(draft.ticketing?.promoMaxActivePerPhone, 10)} onChange={(e) => setField('ticketing', 'promoMaxActivePerPhone', Number(e.target.value))} aria-label="Max active promos per organiser" />
+                </Field>
+                <Field label="Max promotion duration (days)">
+                  <Input type="number" min={1} value={asNumber(draft.ticketing?.promoMaxDays, 30)} onChange={(e) => setField('ticketing', 'promoMaxDays', Number(e.target.value))} aria-label="Max promotion duration (days)" />
+                </Field>
+              </>
+            )}
+
+            {sheet === 'viewings' && (
+              <>
+                <ToggleRow
+                  title="Pause public viewings"
+                  description="Stops prospects from paying the viewing fee and seeing vacant units"
+                  checked={asBool(draft.viewings?.viewingsPaused)}
+                  onCheckedChange={(v) => setField('viewings', 'viewingsPaused', v)}
+                />
+                <Field label="Viewing fee (UGX)" hint="Blank = default 5,000 UGX">
+                  <Input
+                    type="number"
+                    min={0}
+                    step={1}
+                    value={asNumber(draft.viewings?.viewingFeeUgx) ? String(asNumber(draft.viewings?.viewingFeeUgx)) : ''}
+                    placeholder="5000"
+                    onChange={(e) => setField('viewings', 'viewingFeeUgx', Math.max(0, Math.round(Number(e.target.value)) || 0))}
+                    aria-label="Viewing fee (UGX)"
+                  />
+                </Field>
+              </>
+            )}
+
+            {sheet === 'busy' && (
+              <>
+                <ToggleRow
+                  title={systemBusy ? 'All systems are currently PAUSED' : 'All systems are operating normally'}
+                  description="Affects restaurants, hotels and ticket sales. Takes effect immediately — no restart needed."
+                  checked={systemBusy}
+                  disabled={busyLoading || busyToggling}
+                  onCheckedChange={(v) => void toggleSystemBusy(v)}
+                />
+                {(systemBusy || busyMessage) ? (
+                  <>
+                    <Field label="Pause message shown to customers">
+                      <Input
+                        value={busyMessage}
+                        aria-label="Pause message shown to customers"
+                        onChange={(e) => setBusyMessage(e.target.value)}
+                        disabled={busyToggling}
+                      />
+                    </Field>
+                    {systemBusy && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="w-fit"
+                        disabled={busyToggling}
+                        onClick={() => void toggleSystemBusy(true)}
+                      >
+                        {busyToggling ? 'Updating…' : 'Update message'}
+                      </Button>
+                    )}
+                  </>
+                ) : null}
+              </>
+            )}
+
+            {sheet === 'features' && FEATURE_FLAGS.map((f) => (
+              <ToggleRow
+                key={f.key}
+                title={f.label}
+                description={f.desc}
                 checked={asBool(draft.features[f.key])}
                 disabled={saving === 'features'}
                 onCheckedChange={(v) => toggleFeature(f.key, v)}
               />
-            </div>
-          ))}
-        </div>
-      </div>
+            ))}
 
-      {/* ── Danger Zone ── */}
-      <div className="admin-card" style={{ borderColor: 'oklch(from var(--destructive) l c h / 30%)' }}>
-        <div className="admin-card-header">
-          <div><h3 style={{ color: 'var(--destructive)' }}>Danger Zone</h3><p>Irreversible platform actions — require typed confirmation</p></div>
-        </div>
-        <div style={{ padding: '18px 20px', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
-          {DANGER_ACTIONS.map((d) => (
-            <div key={d.action} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '8px 0', borderBottom: '1px solid var(--border)' }}>
-              <div>
-                <p style={{ margin: 0, fontSize: 13, fontWeight: 500, color: 'var(--foreground)' }}>{d.title}</p>
-                <p style={{ margin: '2px 0 0', fontSize: 11, color: 'var(--muted-foreground)' }}>{d.desc}</p>
+            {sheet === 'danger' && DANGER_ACTIONS.map((d) => (
+              <div key={d.action} className="flex items-center justify-between gap-3 rounded-lg border border-border bg-background p-4">
+                <div>
+                  <p className="text-sm font-medium text-foreground">{d.title}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">{d.desc}</p>
+                </div>
+                <Button
+                  variant="destructive"
+                  size="sm"
+                  disabled={saving === d.action}
+                  onClick={() => openDangerDialog(d.action)}
+                >
+                  {saving === d.action ? 'Running…' : 'Run'}
+                </Button>
               </div>
-              <Button
-                variant="destructive"
-                size="sm"
-                disabled={saving === d.action}
-                onClick={() => openDangerDialog(d.action)}
-              >
-                {saving === d.action ? 'Running…' : 'Run'}
+            ))}
+          </div>
+          <SheetFooter className="border-t border-border bg-background px-6 py-4 sm:flex-row sm:justify-end">
+            <Button type="button" variant="outline" onClick={() => setSheet(null)}>Close</Button>
+            {saveSection && (
+              <Button type="button" disabled={saving === saveSection} onClick={() => void save(saveSection)}>
+                {saving === saveSection ? 'Saving…' : saved === saveSection ? 'Saved' : 'Save Changes'}
               </Button>
-            </div>
-          ))}
-        </div>
-      </div>
+            )}
+          </SheetFooter>
+        </SheetContent>
+      </Sheet>
 
-      {/* ── Danger Zone combined dialog (password + type-to-confirm) ── */}
       <AlertDialog open={Boolean(dangerAction)} onOpenChange={(open) => { if (!open) { setDangerAction(null); setDangerPassword(''); setConfirmText(''); setDangerError(null) } }}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -662,7 +705,6 @@ function ConfigsContent({ superAdmin, onLock }: { superAdmin: boolean; onLock: (
             </AlertDialogDescription>
           </AlertDialogHeader>
 
-          {/* Password field */}
           <div style={{ display: 'grid', gap: 6 }}>
             <Label style={{ fontSize: 12, fontWeight: 600 }}>Danger zone password</Label>
             <Input
@@ -675,7 +717,6 @@ function ConfigsContent({ superAdmin, onLock }: { superAdmin: boolean; onLock: (
             />
           </div>
 
-          {/* Type-to-confirm */}
           <div style={{ display: 'grid', gap: 6 }}>
             <Label style={{ fontSize: 12, fontWeight: 600 }}>
               Type <code style={{ background: 'var(--muted)', padding: '1px 5px', borderRadius: 4, fontSize: 11 }}>{dangerAction?.action}</code> to confirm
@@ -709,9 +750,6 @@ function ConfigsContent({ superAdmin, onLock }: { superAdmin: boolean; onLock: (
   )
 }
 
-
-// ── Access card (lock now / super-admin password management) ─────────────────
-
 function ConfigAccessCard({ superAdmin, onLock }: { superAdmin: boolean; onLock: () => void }) {
   const [open, setOpen] = useState(false)
   const [current, setCurrent] = useState('')
@@ -743,49 +781,46 @@ function ConfigAccessCard({ superAdmin, onLock }: { superAdmin: boolean; onLock:
   }
 
   return (
-    <div className="admin-card">
-      <div className="admin-card-header">
+    <Card>
+      <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <h3>Config access</h3>
-          <p>Configs are protected by a server-side password. The session locks automatically after 30 minutes.</p>
+          <CardTitle>Config access</CardTitle>
+          <CardDescription>Configs are protected by a server-side password. The session locks automatically after 30 minutes.</CardDescription>
         </div>
-        <div style={{ display: 'flex', gap: 8 }}>
+        <div className="flex gap-2">
           {superAdmin && (
             <Button size="sm" variant="outline" onClick={() => setOpen((v) => !v)}>
               {open ? 'Cancel' : 'Change password'}
             </Button>
           )}
           <Button size="sm" variant="outline" onClick={onLock}>
-            <Lock size={14} style={{ marginRight: 6 }} />
+            <Lock className="mr-1.5 h-3.5 w-3.5" />
             Lock now
           </Button>
         </div>
-      </div>
+      </CardHeader>
       {superAdmin && open && (
-        <form onSubmit={submit} style={{ padding: '18px 20px', display: 'grid', gap: 12, maxWidth: 360 }}>
-          <div style={{ display: 'grid', gap: 6 }}>
-            <Label>Current password</Label>
-            <Input type="password" value={current} onChange={(e) => setCurrent(e.target.value)} aria-label="Current password" autoComplete="current-password" />
-          </div>
-          <div style={{ display: 'grid', gap: 6 }}>
-            <Label>New password (min 8 characters)</Label>
-            <Input type="password" value={next} onChange={(e) => setNext(e.target.value)} aria-label="New password" autoComplete="new-password" />
-          </div>
-          <div style={{ display: 'grid', gap: 6 }}>
-            <Label>Confirm new password</Label>
-            <Input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} aria-label="Confirm new password" autoComplete="new-password" />
-          </div>
-          {err && <p style={{ margin: 0, fontSize: 12, color: 'var(--destructive)' }}>{err}</p>}
-          <Button type="submit" size="sm" className="w-fit" disabled={busy || !current || !next || !confirm}>
-            {busy ? 'Saving…' : 'Update password'}
-          </Button>
-        </form>
+        <CardContent>
+          <form onSubmit={submit} className="grid max-w-sm gap-3">
+            <Field label="Current password">
+              <Input type="password" value={current} onChange={(e) => setCurrent(e.target.value)} aria-label="Current password" autoComplete="current-password" />
+            </Field>
+            <Field label="New password (min 8 characters)">
+              <Input type="password" value={next} onChange={(e) => setNext(e.target.value)} aria-label="New password" autoComplete="new-password" />
+            </Field>
+            <Field label="Confirm new password">
+              <Input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} aria-label="Confirm new password" autoComplete="new-password" />
+            </Field>
+            {err && <p className="m-0 text-xs text-destructive">{err}</p>}
+            <Button type="submit" size="sm" className="w-fit" disabled={busy || !current || !next || !confirm}>
+              {busy ? 'Saving…' : 'Update password'}
+            </Button>
+          </form>
+        </CardContent>
       )}
-    </div>
+    </Card>
   )
 }
-
-// ── Gate: server-verified password before any config is loaded ───────────────
 
 export default function ConfigsPage() {
   const [status, setStatus] = useState<ConfigAccessStatus | null>(null)

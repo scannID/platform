@@ -1,7 +1,8 @@
-import { type CSSProperties, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ImagePlus, Trash2 } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { rentDashboardApi } from '../api'
-import { btnSecondaryStyle } from './styles'
 
 const MAX_FILE_BYTES = 8 * 1024 * 1024
 const MAX_DATA_URL_CHARS = 250_000
@@ -50,17 +51,7 @@ async function fileToLogoDataUrl(file: File): Promise<string> {
   }
 }
 
-export function PropertyLogoCard({
-  propertyId,
-  card,
-  title,
-  hint,
-}: {
-  propertyId: string
-  card: CSSProperties
-  title: CSSProperties
-  hint: CSSProperties
-}) {
+export function PropertyLogoCard({ propertyId }: { propertyId: string }) {
   const [logo, setLogo] = useState<string | null>(null)
   const [loaded, setLoaded] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -118,61 +109,44 @@ export function PropertyLogoCard({
   }
 
   return (
-    <div style={{ ...card, marginBottom: 14 }}>
-      <div>
-        <p style={title}>Property logo</p>
-        <p style={hint}>Shown to tenants on their pay page and rent receipts. PNG, JPG or WebP; it is resized automatically.</p>
-      </div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
-        <div
-          style={{
-            width: 84,
-            height: 84,
-            borderRadius: 16,
-            border: '1px dashed var(--border)',
-            background: 'var(--muted)',
-            display: 'grid',
-            placeItems: 'center',
-            overflow: 'hidden',
-            flexShrink: 0,
-          }}
-        >
-          {logo ? (
-            <img src={logo} alt="Property logo" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
-          ) : (
-            <ImagePlus size={26} style={{ opacity: 0.3 }} aria-hidden="true" />
-          )}
+    <Card>
+      <CardHeader>
+        <CardTitle>Property logo</CardTitle>
+        <CardDescription>
+          Shown to tenants on their pay page and rent receipts. PNG, JPG or WebP; it is resized automatically.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="flex flex-wrap items-center gap-4">
+          <div className="grid h-[84px] w-[84px] shrink-0 place-items-center overflow-hidden rounded-2xl border border-dashed border-border bg-muted">
+            {logo ? (
+              <img src={logo} alt="Property logo" className="h-full w-full object-contain" />
+            ) : (
+              <ImagePlus className="h-6 w-6 opacity-30" aria-hidden="true" />
+            )}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <input
+              ref={inputRef}
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              className="hidden"
+              onChange={(e) => void onPick(e.target.files?.[0])}
+            />
+            <Button type="button" variant="outline" disabled={busy || !loaded} onClick={() => inputRef.current?.click()}>
+              {busy ? 'Saving…' : logo ? 'Change logo' : 'Upload logo'}
+            </Button>
+            {logo && (
+              <Button type="button" variant="outline" disabled={busy} onClick={() => void save(null, 'Logo removed.')}>
+                <Trash2 className="h-4 w-4" aria-hidden="true" />
+                Remove
+              </Button>
+            )}
+          </div>
         </div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <input
-            ref={inputRef}
-            type="file"
-            accept="image/png,image/jpeg,image/webp"
-            style={{ display: 'none' }}
-            onChange={(e) => void onPick(e.target.files?.[0])}
-          />
-          <button
-            type="button"
-            style={{ ...btnSecondaryStyle, fontSize: 13, padding: '8px 14px' }}
-            disabled={busy || !loaded}
-            onClick={() => inputRef.current?.click()}
-          >
-            {busy ? 'Saving…' : logo ? 'Change logo' : 'Upload logo'}
-          </button>
-          {logo && (
-            <button
-              type="button"
-              style={{ ...btnSecondaryStyle, fontSize: 13, padding: '8px 14px', display: 'inline-flex', alignItems: 'center', gap: 6 }}
-              disabled={busy}
-              onClick={() => void save(null, 'Logo removed.')}
-            >
-              <Trash2 size={14} aria-hidden="true" /> Remove
-            </button>
-          )}
-        </div>
-      </div>
-      {error && <p style={{ margin: 0, fontSize: 12, color: 'var(--destructive, #dc2626)' }}>{error}</p>}
-      {ok && <p style={{ margin: 0, fontSize: 12, color: '#059669' }}>{ok}</p>}
-    </div>
+        {error && <p className="text-sm text-destructive">{error}</p>}
+        {ok && <p className="text-sm text-emerald-600">{ok}</p>}
+      </CardContent>
+    </Card>
   )
 }
